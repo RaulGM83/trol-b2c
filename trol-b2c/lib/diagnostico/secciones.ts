@@ -74,8 +74,15 @@ export const BLOQUES_APAGABLES = BLOQUES_PDF.filter((b) => !('siempre' in b && b
 export const bloqueEncendido = (off: string[] | null | undefined, id: BloquePdf) =>
   !(off ?? []).includes(id)
 
-/** El modelo que ya se usaba en n8n, con la misma cuenta de OpenAI. */
-export const MODELO_REDACTOR = 'gpt-5.5'
+/**
+ * El modelo que redacta. Hasta el 24-nov-2026 fue 'gpt-5.5' (OpenAI); cada
+ * diagnóstico guarda cuál lo escribió, así que los anteriores conservan el suyo.
+ * Este archivo también lo leen componentes del navegador: por eso el nombre va
+ * escrito aquí y no se toma de una variable de entorno.
+ */
+export const MODELO_REDACTOR = 'claude-opus-5-5'
+/** Copiloto y lectura de Granola: el asesor espera la respuesta en vivo. */
+export const MODELO_RAPIDO = 'claude-sonnet-5-5'
 
 /**
  * Versión del prompt BASE. Cada diagnóstico guarda cuál lo escribió, así que

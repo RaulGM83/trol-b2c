@@ -8,7 +8,8 @@
 // espera a que el asesor lo confirme. Regla de Raul, 10-sep-2026.
 // ============================================================================
 import { createAdminClient } from '@/lib/supabase/admin';
-import { MODELO_REDACTOR } from '@/lib/diagnostico/secciones';
+import { MODELO_RAPIDO } from '@/lib/diagnostico/secciones';
+import { llamarClaude } from '@/lib/ia/claude';
 import { obtenerNota, transcripcionPlana, type GranolaNote } from './client';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -67,8 +68,7 @@ export async function extraerPropuestas(reunionId: string): Promise<{ ok: boolea
   ]);
   if (!r) return { ok: false, mensaje: 'La reunión no existe.' };
   if (!r.persona_id) return { ok: false, mensaje: 'La reunión no tiene expediente; liga la persona primero.' };
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return { ok: false, mensaje: 'Falta OPENAI_API_KEY.' };
+  if (!process.env.ANTHROPIC_API_KEY) return { ok: false, mensaje: 'Falta ANTHROPIC_API_KEY.' };
 
   const proponibles = ((campos ?? []) as any[]).filter((c) => GRUPOS_PROPONIBLES.has(c.grupo) && !CAMPOS_VETADOS.has(c.campo));
   const listaCampos = proponibles.map((c) => `- ${c.campo} (${c.nombre}; tipo ${c.tipo}${c.opciones?.length ? `; opciones: ${c.opciones.join(' | ')}` : ''})`).join('\n');
@@ -105,12 +105,10 @@ ${fichasLista}
 
   let contenido = '';
   try {
-    const resp = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(120000),
-      body: JSON.stringify({ model: MODELO_REDACTOR, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
-    });
-    if (!resp.ok) throw new Error(`OpenAI respondió ${resp.status}: ${(await resp.text()).slice(0, 200)}`);
-    contenido = ((await resp.json()) as any)?.choices?.[0]?.message?.content ?? '';
+    // 24-nov-2026: antes OpenAI; ahora Claude (lib/ia/claude.ts).
+    const resp = await llamarClaude({ system, user, json: true, modelo: MODELO_RAPIDO, maxTokens: 16000, signal: AbortSignal.timeout(120000) });
+    if (!resp.ok) throw new Error(resp.error);
+    contenido = resp.texto;
   } catch (e) {
     await t3.from('reuniones').update({ extraccion_estado: 'error', extraccion_error: (e as Error).message, updated_at: new Date().toISOString() }).eq('id', reunionId);
     return { ok: false, mensaje: (e as Error).message };
@@ -147,7 +145,7 @@ ${fichasLista}
   const decididas = new Map(previas.filter((p) => p.estado !== 'pendiente').map((p) => [clave(p), p]));
   const finales = props.map((p) => { const d = decididas.get(clave(p)); return d ? { ...p, estado: d.estado, ...('aplicado_en' in d ? { aplicado_en: (d as any).aplicado_en, aplicado_por: (d as any).aplicado_por, ref_id: (d as any).ref_id } : {}) } : p; });
 
-  await t3.from('reuniones').update({ propuestas: finales, extraccion_estado: 'lista', extraccion_error: null, modelo: MODELO_REDACTOR, updated_at: new Date().toISOString() }).eq('id', reunionId);
+  await t3.from('reuniones').update({ propuestas: finales, extraccion_estado: 'lista', extraccion_error: null, modelo: MODELO_RAPIDO, updated_at: new Date().toISOString() }).eq('id', reunionId);
 
   // 172 · Objeciones → bandeja de Conocimiento. Releer no duplica (índice único por reunión + pregunta).
   const codsFicha = new Set(((fichasRows ?? []) as any[]).map((f) => f.codigo));

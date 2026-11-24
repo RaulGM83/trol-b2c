@@ -9,7 +9,8 @@
 // cliente (no existe en modo Compartiendo ni en Presentar).
 // Usa la misma cuenta y el mismo modelo que el redactor del diagnóstico.
 // ============================================================================
-import { MODELO_REDACTOR } from '@/lib/diagnostico/secciones';
+import { MODELO_RAPIDO } from '@/lib/diagnostico/secciones';
+import { llamarClaude } from '@/lib/ia/claude';
 import { caminos, periodos, type VistaAsesoria } from '@/lib/trol3/asesoria';
 import type { Ficha } from '@/lib/trol3/fichas';
 
@@ -90,17 +91,9 @@ function contexto(v: VistaAsesoria): string {
 }
 
 async function llamar(system: string, user: string, json: boolean): Promise<{ ok: true; texto: string } | { ok: false; error: string }> {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return { ok: false, error: 'Falta OPENAI_API_KEY en el entorno.' };
-  try {
-    const resp = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(60000),
-      body: JSON.stringify({ model: MODELO_REDACTOR, ...(json ? { response_format: { type: 'json_object' } } : {}), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
-    });
-    if (!resp.ok) return { ok: false, error: `OpenAI respondió ${resp.status}: ${(await resp.text()).slice(0, 200)}` };
-    const texto = ((await resp.json()) as any)?.choices?.[0]?.message?.content ?? '';
-    return texto.trim() ? { ok: true, texto: texto.trim() } : { ok: false, error: 'El modelo no devolvió texto.' };
-  } catch (e) { return { ok: false, error: e instanceof Error ? e.message : String(e) }; }
+  // 24-nov-2026: de OpenAI a Claude (lib/ia/claude.ts).
+  const r = await llamarClaude({ system, user, json, modelo: MODELO_RAPIDO, maxTokens: 8000, signal: AbortSignal.timeout(60000) });
+  return r.ok ? { ok: true, texto: r.texto } : r;
 }
 
 export async function prepararAsesoria(v: VistaAsesoria): Promise<{ ok: true; preparacion: Preparacion } | { ok: false; error: string }> {
@@ -116,7 +109,7 @@ export async function prepararAsesoria(v: VistaAsesoria): Promise<{ ok: true; pr
     orden: lista(o.orden, 5),
     objeciones: (Array.isArray(o.objeciones) ? o.objeciones : []).filter((x: any) => x?.pregunta && x?.respuesta).slice(0, 4).map((x: any) => ({ pregunta: String(x.pregunta).slice(0, 300), respuesta: String(x.respuesta).slice(0, 700), ficha: cods.has(String(x.ficha)) ? String(x.ficha) : null })),
     cuidado: lista(o.cuidado, 4),
-    generado_en: new Date().toISOString(), modelo: MODELO_REDACTOR,
+    generado_en: new Date().toISOString(), modelo: MODELO_RAPIDO,
   } };
 }
 
