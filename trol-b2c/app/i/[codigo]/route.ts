@@ -48,7 +48,7 @@ async function registrarClic(codigo: string, req: Request): Promise<void> {
 
 // 190 · Códigos con landing web propia: el QR de las tarjetas del evento cae en la página,
 // no en WhatsApp (la página registra su propia visita y ofrece el chat como alternativa).
-const LANDING_WEB: Record<string, string> = { fip2026: '/fip' };
+const LANDING_WEB: Record<string, string> = { fip2026: '/fip', millas2026: '/millas' };
 
 export async function GET(req: Request, { params }: { params: { codigo: string } }) {
   const codigo = (params.codigo ?? '').slice(0, 64);

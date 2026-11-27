@@ -31,7 +31,18 @@ export function LogoFip({ variante, className = '' }: { variante: 'blanco' | 'co
   return <img src={`/marca/fip-${variante}.png`} alt="Foro Internacional de Pensiones" className={`w-auto ${className}`} onError={() => setRoto(true)} />;
 }
 
-export function FipForm({ codigo, telVerificado, waUrl }: { codigo: string; telVerificado: string; waUrl: string }) {
+/** 318 · Textos que cambian por campaña (el piloto de Millas reutiliza este formulario). */
+export type TextosAlta = { titulo: string; boton: string; curpAjena: string; cuentaLista: string; beneficios: string[] };
+const TEXTOS_FIP: TextosAlta = {
+  titulo: 'Activa tu asesoría básica',
+  boton: 'Activar mi asesoría',
+  curpAjena: 'Está registrada con otro celular. Para no mezclar cuentas, lo resolvemos contigo por chat en un minuto y tu beneficio del Foro queda igual.',
+  cuentaLista: 'Tu cuenta quedó creada con el beneficio del Foro. Entra y ve tus números en cuanto estén.',
+  beneficios: ['Sesión de 20 min con tu experto de Trol, cortesía del Foro', 'Cashback a tu AFORE con Millas para el Retiro'],
+};
+
+export function FipForm({ codigo, telVerificado, waUrl, textos }: { codigo: string; telVerificado: string; waUrl: string; textos?: Partial<TextosAlta> }) {
+  const tx: TextosAlta = { ...TEXTOS_FIP, ...(textos ?? {}) };
   const router = useRouter();
   const supabase = createClient();
   const [paso, setPaso] = useState<'datos' | 'otp' | 'listo'>('datos');
@@ -119,7 +130,7 @@ export function FipForm({ codigo, telVerificado, waUrl }: { codigo: string; telV
     return (
       <div className="rounded-2xl bg-white p-6 text-ink shadow-xl">
         <h2 className="text-xl font-extrabold">Esa CURP ya está en Trol</h2>
-        <p className="mt-2 text-sm text-muted">Está registrada con otro celular. Para no mezclar cuentas, lo resolvemos contigo por chat en un minuto y tu beneficio del Foro queda igual.</p>
+        <p className="mt-2 text-sm text-muted">{tx.curpAjena}</p>
         <a href={waUrl} className="mt-5 block w-full rounded-xl bg-ink px-4 py-3 text-center text-sm font-bold text-white">Resolverlo por WhatsApp</a>
         <button type="button" onClick={() => { setCurpAjena(false); setCurp(''); }} className="mt-3 w-full text-center text-xs text-muted hover:underline">← revisar mi CURP</button>
       </div>
@@ -135,11 +146,12 @@ export function FipForm({ codigo, telVerificado, waUrl }: { codigo: string; telV
         <p className="mt-2 text-sm text-muted">
           {buscando
             ? 'Estamos preparando tus cálculos. Suele tardar unos minutos; te avisamos por WhatsApp en cuanto tu cuenta tenga tus números.'
-            : 'Tu cuenta quedó creada con el beneficio del Foro. Entra y ve tus números en cuanto estén.'}
+            : tx.cuentaLista}
         </p>
         <ul className="mt-4 space-y-2 text-sm">
-          <li className="flex gap-2"><span className="font-black text-lime">✓</span> Sesión de 20 min con tu experto de Trol, cortesía del Foro</li>
-          <li className="flex gap-2"><span className="font-black text-lime">✓</span> Cashback a tu AFORE con Millas para el Retiro</li>
+          {tx.beneficios.map((b) => (
+            <li key={b} className="flex gap-2"><span className="font-black text-lime">✓</span> {b}</li>
+          ))}
         </ul>
         <a href="/mi" className="mt-5 block w-full rounded-xl bg-ink px-4 py-3 text-center text-sm font-bold text-white">Entrar a mi cuenta</a>
         <a href={waUrl} className="mt-2 block w-full rounded-xl border-2 border-ink px-4 py-3 text-center text-sm font-bold">Abrir mi chat con Lukas</a>
@@ -165,7 +177,7 @@ export function FipForm({ codigo, telVerificado, waUrl }: { codigo: string; telV
 
   return (
     <div className="rounded-2xl bg-white p-6 text-ink shadow-xl">
-      <h2 className="text-xl font-extrabold">Activa tu asesoría básica</h2>
+      <h2 className="text-xl font-extrabold">{tx.titulo}</h2>
       <p className="mt-1 text-sm text-muted">Dos minutos. Tu cuenta se abre con tu celular, sin contraseña.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="block text-sm font-semibold">Nombre(s)
@@ -200,7 +212,7 @@ export function FipForm({ codigo, telVerificado, waUrl }: { codigo: string; telV
         </span>
       </label>
       <button type="button" onClick={continuar} disabled={cargando || !datosOk} className="mt-5 w-full rounded-xl bg-lime px-4 py-3.5 text-base font-bold text-ink disabled:opacity-50">
-        {cargando ? 'Un momento…' : conSesion ? 'Activar mi asesoría' : 'Enviarme el código por SMS'}
+        {cargando ? 'Un momento…' : conSesion ? tx.boton : 'Enviarme el código por SMS'}
       </button>
       {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
       <p className="mt-4 text-center text-xs text-muted">

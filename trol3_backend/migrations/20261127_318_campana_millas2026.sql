@@ -1,0 +1,4 @@
+-- 318 · APLICADA el 27-nov-2026 (resumen; el SQL completo está en el historial de migraciones de Supabase).
+-- Código de campaña `millas2026` (tipo evento, etiqueta «Millas para el Retiro») para el piloto con Millas (claude/132).
+-- Config: evento_asesores (Raúl · Andrea · Vero), evento_beneficio = sesion_experto, evento_marca, evento_link_citas
+-- (los del FIP), evento_fallback_jordan y evento_meta (vigencia al 4-ene-2027). Sin cambios en funciones.
