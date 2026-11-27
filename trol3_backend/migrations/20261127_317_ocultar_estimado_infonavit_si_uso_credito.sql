@@ -1,0 +1,4 @@
+-- 317 · APLICADA el 27-nov-2026 (resumen; el SQL completo está en el historial de migraciones de Supabase).
+-- trol3.v_mejor_dato deja fuera infonavit_estimado y saldo_infonavit en capa 'calculado' cuando la última
+-- respuesta de credito_infonavit_uso es 'vigente' o 'hace_mucho'. El saldo real (declarado/validado) se ve.
+-- Las oportunidades de inmueble no cambian (exigen saldo validado, 206). Si contesta 'nunca', el estimado vuelve.

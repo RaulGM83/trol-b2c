@@ -1,0 +1,4 @@
+-- 316 · APLICADA el 27-nov-2026 (resumen; el SQL completo está en el historial de migraciones de Supabase).
+-- Cola public.recalculo_inf2_cola + recalculo_inf2_tomar(n) + recalculo_inf2_cerrar(min) para recalcular
+-- la base con el estimado de Infonavit v2 (claude/130, claude/131). Misma mecánica que 203/254.
+-- Listo = calculo_pensional->'saldos' ? 'infonavit_modelo'. Workflow n8n «Recalcular base (Infonavit v2)».

@@ -120,7 +120,10 @@ export async function armarDiagnosticoBasico(personaId: string, miembroNombre: s
   } else {
     const r = s?.saldos?.afore_rango as Any;
     const piso = num(r?.piso), techo = num(r?.techo);
-    const vivienda = num((e as Any).saldo_infonavit) ?? num(s?.saldos?.infonavit);
+    // 317: si dijo que ya usó su crédito, el estimado de la semilla no se enseña.
+    const usoCredito = (e as Any).kv?.credito_infonavit_uso?.v;
+    const yaUsoCredito = usoCredito === 'vigente' || usoCredito === 'hace_mucho';
+    const vivienda = num((e as Any).saldo_infonavit) ?? (yaUsoCredito ? null : num(s?.saldos?.infonavit));
     const credito = (e as Any).credito_infonavit === true || s?.saldos?.credito_infonavit_vigente === true;
     const partes = [
       pensionBase != null && pensionBase > 0 ? `${aFuturo ? `A los ${Math.round(edadBase!)} años tu pensión estimada sería` : 'Con lo que llevas, tu pensión estimada sería'} de **${mx(pensionBase)} al mes**.` : null,
