@@ -23,6 +23,7 @@ export type TipoActa = (typeof TIPOS_ACTA)[number];
 export type EstadoVentanilla = 'recibida' | 'en_ventanilla' | 'lista' | 'error' | 'cancelada';
 export type EstadoActa = 'QUEUED' | 'PROCESSING' | 'DONE' | 'ERROR' | 'CANCELLED';
 export type EstadoVigencia = 'processing' | 'completed' | 'failed';
+export type EstadoNss = 'en_proceso' | 'lista' | 'error' | 'cancelada';
 
 export type Ventanilla = {
   sid: string; curp: string; nss: string; estado: EstadoVentanilla;
@@ -37,6 +38,11 @@ export type Acta = {
 export type Vigencia = {
   id: string; status: EstadoVigencia; curp?: string; nombre?: string; nss?: string;
   persona?: { nombre?: string; nss?: string; curp?: string }; creditos_restantes?: number; pdf_url?: string; error?: string;
+};
+/** 321 · Búsqueda de NSS por CURP (docs/nss-vigencia). `nss` puede venir antes de `lista`; a veces sólo viene en el PDF. */
+export type BusquedaNss = {
+  id: string; estado: EstadoNss; curp?: string; nss?: string | null; pdf_disponible?: boolean;
+  creditos_cobrados?: number; error_code?: string; error_message?: string; error?: string;
 };
 export type EstadoServicio = {
   abierto: boolean; dias?: string; hora_inicio: string; hora_fin: string; zona?: string; motivo?: string;
@@ -54,7 +60,7 @@ function apiKey() {
 }
 
 /** Dónde recibe la app los avisos de Jordan. En producción app.trol.mx. */
-export function webhookUrl(servicio: 'ventanilla' | 'actas' | 'vigencias') {
+export function webhookUrl(servicio: 'ventanilla' | 'actas' | 'vigencias' | 'nss') {
   const base = process.env.JORDAN_WEBHOOK_BASE || process.env.NEXT_PUBLIC_SITE_URL || 'https://app.trol.mx';
   return `${base.replace(/\/$/, '')}/api/jordan/${servicio}`;
 }
@@ -107,7 +113,7 @@ export const verActa = (id: string) => llamar<Acta>(`/actas/${encodeURIComponent
 
 // ── Vigencia de derechos (219) ───────────────────────────────────────────────
 /** POST /consulta con modo "vigencias" (sin modo sería semanas). Jordan admite una activa por CURP: un 409
- *  trae el `id` de la que ya corre y lo reutilizamos en vez de fallar. 1 crédito, reembolsado si falla. */
+ *  trae el `id` de la que ya corre y lo reutilizamos en vez de fallar. 1.5 créditos, reembolsados si falla. */
 export async function crearVigencia(args: { curp: string }) {
   try {
     return await llamar<Vigencia>('/consulta', { method: 'POST', body: JSON.stringify({ curp: args.curp, modo: 'vigencias', webhook_url: webhookUrl('vigencias') }) });
@@ -117,6 +123,20 @@ export async function crearVigencia(args: { curp: string }) {
   }
 }
 export const verVigencia = (id: string) => llamar<Vigencia>(`/consulta/${encodeURIComponent(id)}`);
+
+// ── Búsqueda de NSS (321) ────────────────────────────────────────────────────
+/** POST /nss. 1 crédito; error o cancelación se reembolsan y la misma CURP el mismo día no se vuelve a cobrar.
+ *  Una activa por CURP: si el 409 trae el `id` de la que ya corre, se reutiliza. */
+export async function crearNss(args: { curp: string }) {
+  try {
+    return await llamar<BusquedaNss>('/nss', { method: 'POST', body: JSON.stringify({ curp: args.curp, webhook_url: webhookUrl('nss') }) });
+  } catch (e) {
+    if (e instanceof JordanError && e.status === 409 && e.extra?.id) return { id: String(e.extra.id), estado: 'en_proceso' as const } as BusquedaNss;
+    throw e;
+  }
+}
+export const verNss = (id: string) => llamar<BusquedaNss>(`/nss/${encodeURIComponent(id)}`);
+export const cancelarNss = (id: string) => llamar<BusquedaNss>(`/nss/${encodeURIComponent(id)}/cancelar`, { method: 'POST' });
 
 // ── PDF ──────────────────────────────────────────────────────────────────────
 /** Descarga con la llave (no con el enlace firmado del payload: ese es una llave en sí y no lo guardamos). */
@@ -132,6 +152,8 @@ export async function descargarPdf(path: string): Promise<Buffer> {
 export const pdfVentanilla = (sid: string) => descargarPdf(`/ventanilla/${encodeURIComponent(sid)}/pdf`);
 export const pdfActa = (id: string) => descargarPdf(`/actas/${encodeURIComponent(id)}/pdf`);
 export const pdfVigencia = (id: string) => descargarPdf(`/consulta/${encodeURIComponent(id)}/pdf`);
+/** Sólo el mismo día: después Jordan responde 410 PDF_EXPIRED. */
+export const pdfNss = (id: string) => descargarPdf(`/nss/${encodeURIComponent(id)}/pdf`);
 
 /** Hora de apertura legible para el asesor ("lunes 08:00"). */
 export function horarioLegible(e: EstadoServicio | null) {

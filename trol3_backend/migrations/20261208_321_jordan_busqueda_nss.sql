@@ -1,0 +1,15 @@
+-- 321 · Jordan "Búsqueda de NSS" (CURP → NSS) · aplicada en producción el 8-dic-2026 (resumen; la base es la fuente).
+-- Decisiones de Raúl: automática sólo al pedir ventanilla sin NSS; captura manual cuando haga falta;
+-- vigencia registrada en 1.5 créditos ($19.50).
+--
+-- · proveedores: `jordan_nss` a $13 (1 crédito); `jordan_vigencia` pasa de $13 a $19.50.
+-- · catalogo_documentos: `constancia_nss` (sólo asesor), copia de `constancia_vigencia`.
+-- · pedir_consulta: tipo `nss_imss` → proveedor `jordan_nss`. Candados: sólo asesor/sistema, CURP válida,
+--   una en curso por persona (`nss_en_curso`), atajo `ya_tiene_nss` si ya hay 11 dígitos (salvo p_forzar).
+--   Guarda en payload_in.autorizacion de dónde sale el permiso del titular: `aviso_aceptado` o `declarada_por_asesor`.
+--   (Se editó la función vigente con replace() sobre pg_get_functiondef, verificando cada ancla.)
+-- · cerrar_consultas_colgadas: `nss_imss` queda fuera del cierre a los 10 min, como ventanilla y actas.
+-- · registrar_nss_consulta(consulta, nss): dato `nss` validado ligado a la consulta + personas.nss (+ clientes.nss si estaba vacío).
+-- · anotar_consulta(consulta, extra): mezcla en payload_in sin pisar a otro camino.
+-- · reclamar_cadena_ventanilla(consulta): candado para que sólo un camino lance la ventanilla encadenada.
+--   Las tres últimas: sólo service_role.

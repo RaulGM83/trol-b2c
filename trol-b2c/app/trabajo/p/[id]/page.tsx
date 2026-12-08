@@ -84,13 +84,17 @@ export default async function Expediente({ params, searchParams }: { params: { i
   const [{ data: ultimaImss }, { data: proveedores }, { data: consultasJordan }] = await Promise.all([
     db.from('v_ultima_consulta_imss').select('*').eq('persona_id', params.id).maybeSingle(),
     db.from('proveedores').select('codigo,nombre,costo_unitario').eq('activo', true),
-    db.from('consultas').select('id,tipo,estado,error,created_at,completed_at,payload_in').eq('persona_id', params.id).in('tipo', ['imss_ventanilla', 'acta', 'vigencia_imss']).order('created_at', { ascending: false }).limit(12),
+    db.from('consultas').select('id,tipo,estado,error,created_at,completed_at,payload_in').eq('persona_id', params.id).in('tipo', ['imss_ventanilla', 'acta', 'vigencia_imss', 'nss_imss']).order('created_at', { ascending: false }).limit(16),
   ]);
   const costoProv = (codigo: string) => { const x = (proveedores ?? []).find((p: Any) => p.codigo === codigo); return x?.costo_unitario == null ? null : Number(x.costo_unitario); };
   const [svcVentanilla, svcActas, { data: linkCitas }, { data: reuniones }] = await Promise.all([infoServicio(ventanillaEstado, costoProv('jordan_ventanilla')), infoServicio(actasEstado, costoProv('jordan_actas')), db.rpc('link_citas_para', { p_persona: params.id }), db.from('v_reuniones').select('*').eq('persona_id', params.id).order('inicio', { ascending: false }).limit(6)]);
   const cj = (consultasJordan ?? []) as ConsultaJordan[];
   const ventanillaAbierta = cj.find((c) => c.tipo === 'imss_ventanilla' && ['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
   const ventanillaUltima = cj.find((c) => c.tipo === 'imss_ventanilla' && !['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
+  // 321 · búsqueda de NSS (para poder pedir ventanilla sin tenerlo) y si el titular ya aceptó el aviso.
+  const nssAbierta = cj.find((c) => c.tipo === 'nss_imss' && ['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
+  const nssUltima = cj.find((c) => c.tipo === 'nss_imss' && !['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
+  const { count: avisosAceptados } = await db.from('aceptaciones_aviso').select('id', { count: 'exact', head: true }).eq('persona_id', params.id);
   const actasAbiertas = cj.filter((c) => c.tipo === 'acta' && ['solicitada', 'en_proceso'].includes(c.estado));
   const actasUltimas = cj.filter((c) => c.tipo === 'acta' && !['solicitada', 'en_proceso'].includes(c.estado));
   // 219 · constancia de vigencia de derechos (salud): sólo asesor.
@@ -698,7 +702,7 @@ export default async function Expediente({ params, searchParams }: { params: { i
               </section>
               {filaCarril ? <CarrilCard fila={filaCarril} takoUrl={takoChat} esAdmin={esAdmin || (m.roles ?? []).includes('coach')} miembros={(miembros ?? []) as { id: string; nombre: string | null }[]} /> : null}
               <DatosClaveCard personaId={e.persona_id} curp={e.curp ?? null} nss={nssHeader} fechaSisec={rawFechaSisec ?? null} registradoEn={personaMeta?.created_at ? String(personaMeta.created_at) : null}
-                soloOrigen={!!fichaRel} costoConsulta={costoProv('jordan') ?? costoProv('belvo')} origen={origenPersona} aliados={aliadosLista} opinion={opinionAfore} miembros={(miembros ?? []) as { id: string; nombre: string | null }[]} personaNombre={e.nombre ?? 'el cliente'} />
+                soloOrigen={!!fichaRel} costoConsulta={costoProv('jordan')} origen={origenPersona} aliados={aliadosLista} opinion={opinionAfore} miembros={(miembros ?? []) as { id: string; nombre: string | null }[]} personaNombre={e.nombre ?? 'el cliente'} />
               <SesionCard personaId={e.persona_id} citas={((citas ?? []) as Any[]).map((c) => ({ id: c.id, inicio: c.inicio, estado: c.estado, origen: c.origen, notas: c.notas ?? null, miembro_id: c.miembro_id ?? null, fuente: c.fuente ?? null })) as CitaMini[]}
                 miembros={(miembros ?? []) as { id: string; nombre: string | null }[]} yo={m.id} agendarSlot={<AgendarBoton info={(linkCitas ?? null) as LinkCitas | null} />} />
               <ActivarCard personaId={e.persona_id} chatAbierto={chatAbierto} takoUrl={takoChat} op={opTop} puede={(puedePl ?? null) as Puede | null} />
@@ -848,8 +852,13 @@ export default async function Expediente({ params, searchParams }: { params: { i
                 personaId={e.persona_id}
                 servicio={svcVentanilla}
                 tieneNss={String((datosMap.get('nss')?.valor as unknown) ?? '').replace(/\D/g, '').length === 11}
+                tieneCurp={!!e.curp}
+                tieneAviso={!!avisosAceptados}
+                costoNss={costoProv('jordan_nss')}
                 abierta={ventanillaAbierta}
                 ultima={ventanillaUltima}
+                nssAbierta={nssAbierta}
+                nssUltima={nssUltima}
                 mostrar={['error', 'sin_resultado'].includes(String((ultimaImss as Any)?.estado ?? ''))}
               />
               <VigenciaBloque personaId={e.persona_id} costo={costoProv('jordan_vigencia')} tieneCurp={!!e.curp} abierta={vigenciaAbierta} ultima={vigenciaUltima} />

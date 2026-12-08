@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/jordan/reconciliar",
-      "schedule": "0 * * * *"
+      "schedule": "*/10 * * * *"
     },
     {
       "path": "/api/granola/reconciliar",

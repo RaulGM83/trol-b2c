@@ -9,7 +9,8 @@ import type { SnapshotEscenario } from '@/lib/viraal/snapshot';
 import { titularDesdeExpediente, extrasInfonavit } from '@/lib/infonavit/prefill';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { avisar } from '@/lib/trol3/avisar';
-import { crearActa, crearVentanilla, crearVigencia, JordanError, TIPOS_ACTA, type TipoActa } from '@/lib/jordan/client';
+import { crearActa, crearNss, crearVigencia, JordanError, TIPOS_ACTA, type TipoActa } from '@/lib/jordan/client';
+import { cerrarRechazada, lanzarVentanilla } from '@/lib/jordan/ventanilla';
 import { sincronizarConsultaJordan } from '@/lib/jordan/procesar';
 import { extraerPropuestas } from '@/lib/granola/procesar';
 import { armarDiagnosticoBasico } from '@/lib/trol3/diagnostico-basico';
@@ -470,15 +471,15 @@ export async function guardarContacto(personaId: string, tipo: 'email' | 'telefo
 // `sincronizarConsultaJordan`. Si Jordan rechaza, la consulta queda en `error`
 // con el mensaje de Jordan tal cual (ya viene redactado para el usuario).
 async function cerrarConsultaRechazada(consultaId: string, personaId: string, e: unknown) {
-  const msg = e instanceof JordanError ? `${e.message}${e.code ? ` (${e.code})` : ''}` : e instanceof Error ? e.message : String(e);
-  await createAdminClient().schema('trol3').rpc('resultado_consulta', { p_consulta: consultaId, p_estado: 'error', p_datos: {}, p_documentos: [], p_resultado: null, p_error: msg, p_fecha_dato: null });
-  await createAdminClient().schema('trol3').from('consultas').update({ costo: 0 }).eq('id', consultaId);
+  const msg = await cerrarRechazada(consultaId, e);
   revalidatePath(`/trabajo/p/${personaId}`);
   return fail(msg);
 }
 
-/** Semanas cotizadas por ventanilla del IMSS (Jordan, ~30 min hábiles, 4 créditos). Sólo cuando la automática no pudo. */
-export async function pedirVentanilla(personaId: string, motivo: string) {
+/** Semanas cotizadas por ventanilla del IMSS (Jordan, ~30 min hábiles, 4 créditos). Sólo cuando la automática no pudo.
+ *  321 · Si no tenemos el NSS, primero se busca con Jordan (1 crédito) y la ventanilla sale sola cuando llega.
+ *  `autorizado`: el asesor confirma que el titular autorizó, cuando no hay aceptación del aviso registrada. */
+export async function pedirVentanilla(personaId: string, motivo: string, autorizado = false) {
   const m = await requireMiembro();
   const admin = createAdminClient().schema('trol3');
   const [{ data: p }, { data: nss }] = await Promise.all([
@@ -488,18 +489,29 @@ export async function pedirVentanilla(personaId: string, motivo: string) {
   const curp = (p?.curp as string | null)?.trim().toUpperCase();
   const nssVal = String((nss?.valor as unknown) ?? '').replace(/\D/g, '');
   if (!curp || curp.length !== 18) return fail('Falta la CURP.');
-  if (nssVal.length !== 11) return fail('Jordan exige el NSS de 11 dígitos: captúralo en Identidad antes de pedir la ventanilla.');
-  const { data, error } = await t3().rpc('pedir_consulta', { p_persona: personaId, p_tipo: 'imss_ventanilla', p_actor: 'asesor', p_actor_id: m.id, p_pagador: 'trol', p_notificar: false, p_motivo: motivo || 'ventanilla: la consulta automática no pudo', p_forzar: false, p_proveedor: 'jordan_ventanilla' });
-  if (error) return fail(error);
-  const res = data as { ok?: boolean; consulta_id?: string; motivo?: string; costo?: number };
-  if (!res?.ok || !res.consulta_id) return fail(res?.motivo === 'ventanilla_en_curso' ? 'Ya hay un trámite de ventanilla en curso para esta persona.' : `No enviada: ${res?.motivo ?? 'sin motivo'}`);
-  try {
-    const v = await crearVentanilla({ curp, nss: nssVal, idempotencyKey: res.consulta_id });
-    await admin.from('consultas').update({ estado: 'en_proceso', payload_in: { sid: v.sid, estado_jordan: v.estado, eta_min: v.eta_min ?? null, creditos_apartados: v.creditos_apartados ?? null, enviado_en: new Date().toISOString() } }).eq('id', res.consulta_id);
+  const motivoV = motivo || 'ventanilla: la consulta automática no pudo';
+  if (nssVal.length === 11) {
+    const r = await lanzarVentanilla({ personaId, miembroId: m.id, curp, nss: nssVal, motivo: motivoV });
     revalidatePath(`/trabajo/p/${personaId}`);
-    return ok({ consulta_id: res.consulta_id, sid: v.sid, eta_min: v.eta_min ?? 30 });
+    return r.ok ? ok({ consulta_id: r.consulta_id, sid: r.sid, eta_min: r.eta_min }) : fail(r.error);
+  }
+  // Sin NSS: buscarlo y encadenar.
+  const { count: avisos } = await admin.from('aceptaciones_aviso').select('id', { count: 'exact', head: true }).eq('persona_id', personaId);
+  if (!avisos && !autorizado) return fail('Confirma que el titular autorizó consultar sus datos en el IMSS.');
+  const { data, error } = await admin.rpc('pedir_consulta', { p_persona: personaId, p_tipo: 'nss_imss', p_actor: 'asesor', p_actor_id: m.id, p_pagador: 'trol', p_notificar: false, p_motivo: 'buscar NSS para pedir ventanilla', p_forzar: false, p_proveedor: 'jordan_nss' });
+  if (error) return fail(error);
+  const res = data as { ok?: boolean; consulta_id?: string; motivo?: string; detalle?: string };
+  if (!res?.ok || !res.consulta_id) return fail(res?.motivo === 'nss_en_curso' ? 'Ya se está buscando el NSS de esta persona; la ventanilla sale sola cuando llegue.' : res?.detalle ?? `No enviada: ${res?.motivo ?? 'sin motivo'}`);
+  try {
+    const b = await crearNss({ curp });
+    await admin.from('consultas').update({ estado: 'en_proceso' }).eq('id', res.consulta_id);
+    await admin.rpc('anotar_consulta', { p_consulta: res.consulta_id, p_extra: { jordan_id: b.id, estado_jordan: b.estado, encadenar_ventanilla: true, motivo_ventanilla: motivoV, enviado_en: new Date().toISOString() } });
+    revalidatePath(`/trabajo/p/${personaId}`);
+    return ok({ consulta_id: res.consulta_id, buscando_nss: true });
   } catch (e) {
-    return cerrarConsultaRechazada(res.consulta_id, personaId, e);
+    const r = await cerrarConsultaRechazada(res.consulta_id, personaId, e);
+    const apagado = e instanceof JordanError && e.status === 503;
+    return apagado ? fail(`La búsqueda de NSS de Jordan no está disponible ahora (${r.error}). Captura el NSS a mano y vuelve a pedir la ventanilla.`) : r;
   }
 }
 
@@ -527,7 +539,7 @@ export async function pedirActa(personaId: string, tipo: TipoActa, conFolio: boo
   }
 }
 
-/** 219 · Constancia de vigencia de derechos (salud) del IMSS (Jordan, 1 crédito). Sólo asesor; el PDF queda en Documentos sin mostrarse al cliente. */
+/** 219 · Constancia de vigencia de derechos (salud) del IMSS (Jordan, 1.5 créditos). Sólo asesor; el PDF queda en Documentos sin mostrarse al cliente. */
 export async function pedirVigencia(personaId: string, motivo: string) {
   const m = await requireMiembro();
   const admin = createAdminClient().schema('trol3');
