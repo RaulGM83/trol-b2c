@@ -15,6 +15,7 @@ import { requireAliado, t3, t3admin, type Any } from '@/lib/trol3/server';
 import { subirDocumentoExpediente, extraerCurpDePdf, notificarSisecPdf, CURP_RE as CURP_DOC_RE } from '@/lib/trol3/documentos';
 import { DOCS_INFONAVIT } from '@/lib/aliado/infonavit';
 import { hechosDeDiagnostico } from '@/lib/diagnostico/hechos-persona';
+import { dispararConsultasAliado } from '@/lib/aliado/consultas';
 
 const ok = (extra: Record<string, unknown> = {}) => ({ ok: true, ...extra });
 const fail = (e: unknown) => ({
@@ -274,19 +275,8 @@ export async function agregarNssPorAliado(personaId: string, nss: string) {
 // 301 · Modelo Resag (claude/118): alta con teléfono opcional, 1 crédito por persona, camino mínimo y SISEC.
 // ---------------------------------------------------------------------------
 
-/** Pide a Trol (llave de servicio) las dos consultas que apliquen: IMSS con CURP, Infonavit con NSS. */
-async function dispararConsultas(personaId: string, curp: string | null, nss: string | null, yaCliente: boolean, conInfonavit = true) {
-  const admin = t3admin();
-  if (curp) {
-    const d = await admin.rpc('declarar', { p_persona: personaId, p_campo: 'curp', p_valor: curp, p_actor: 'aliado', p_actor_id: null, p_capa: 'declarado' });
-    if (!d.error) {
-      await admin.rpc('pedir_consulta', { p_persona: personaId, p_tipo: 'imss_historial', p_actor: 'aliado', p_actor_id: null, p_pagador: 'trol', p_notificar: false, p_motivo: 'alta_aliado', p_forzar: false, p_proveedor: 'jordan' });
-    }
-  }
-  if (conInfonavit && !yaCliente && nss) {
-    await admin.rpc('pedir_consulta', { p_persona: personaId, p_tipo: 'infonavit', p_actor: 'sistema', p_actor_id: null, p_pagador: 'trol', p_notificar: false, p_motivo: 'aliado_infonavit', p_forzar: false, p_proveedor: null });
-  }
-}
+// 322 · dispararConsultas vive en lib/aliado/consultas (también la usa la captura por asesores).
+const dispararConsultas = dispararConsultasAliado;
 
 /**
  * 301 · Alta v2: nombre + CURP y/o NSS + autorización; el teléfono es opcional. Sin teléfono la persona

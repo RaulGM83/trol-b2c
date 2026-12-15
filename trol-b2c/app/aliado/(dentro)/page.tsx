@@ -16,15 +16,19 @@
 // montos (v_resultado_aliado). Y con sus créditos compra cálculos o asesoría completa.
 // 291b · Una sola lista "Tus clientes": pensión e Infonavit se juntan por persona aquí, en el
 // servidor, y la pantalla sólo decide cómo enseñarlos (ClientesAliado).
+// 322 · Captura por asesores (claude/134): si el aliado la tiene, cada cliente trae quién de su
+// equipo lo registró y lo que declaró en la primera sesión (v_captura_aliado), y la liga que se
+// comparte es la del formulario /a/<codigo>, no la del bot.
 // ---------------------------------------------------------------------------
 import QRCode from 'qrcode';
 import { requireAliado, t3, t3admin, fmtMXN, fmtFecha, type Any } from '@/lib/trol3/server';
 import type { FilaInfonavitAliado } from '@/components/trol3/InfonavitAliado';
 import type { FilaResultadoAliado, ProductoAliado } from '@/components/trol3/ResultadoAliado';
-import { ClientesAliado, type ClienteAliado } from '@/components/trol3/ClientesAliado';
+import { ClientesAliado, type ClienteAliado, type CapturaAsesor } from '@/components/trol3/ClientesAliado';
 import { cargarCotizacionInicial } from '@/lib/infonavit/cotizacion-inicial-server';
 import { textoWhatsApp } from '@/lib/infonavit/cotizacion-inicial';
 import { LinkAliado } from '@/components/trol3/LinkAliado';
+import { LigaAsesores } from '@/components/trol3/LigaAsesores';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,9 +41,10 @@ export default async function EspacioAliado() {
   const a = await requireAliado();
   const db = t3();
   const sitio = process.env.NEXT_PUBLIC_SITE_URL || 'https://app.trol.mx';
-  const link = a.codigo ? `${sitio}/i/${a.codigo}` : null;
+  const capturaAsesores = !!a.captura_asesores;
+  const link = a.codigo ? `${sitio}/${capturaAsesores ? 'a' : 'i'}/${a.codigo}` : null;
 
-  const [{ data: resultado }, { data: comisiones }, { data: prods }, { data: inf }] = await Promise.all([
+  const [{ data: resultado }, { data: comisiones }, { data: prods }, { data: inf }, { data: cap }] = await Promise.all([
     db
       .from('v_resultado_aliado')
       .select('referido_id,persona_id,nombre,apellidos,referido_en,estado,edad,ley,semanas,status_empleo,conserva_derechos,fin_conservacion,afore_actual,pension_base,pension_maxima,saldo_rcv97,saldo_infonavit,infonavit_monto_credito,credito_infonavit_vigente,inconsistencia_imss,oportunidades,compras,diagnostico_estado,diagnostico_doc_id,proxima_sesion,precliente,tiene_telefono,tiene_curp,consulta_en,cobrado_en,sugerir_sisec,calculadora_desbloqueada,diagnostico_id,diagnostico_autor,elaborado_por,revision_pedida_en,revisado_en')
@@ -52,6 +57,10 @@ export default async function EspacioAliado() {
       ? db.from('v_infonavit_aliado')
           .select('persona_id,nombre,apellidos,resultado,saldo,monto_credito,pide_infonavit_en,precalificado_en,etapa,etapa_en,docs,fechas,inmueble,inmueble_ubicacion,casa,conyugal,co_titular,comision_estado,saldo_capa,salario_mensual_declarado,relacion_declarada,manual_desde,manual_capturado_en,puede_capturar,precliente,tiene_telefono,tiene_nss,tiene_curp,cobrado_en')
           .order('pide_infonavit_en', { ascending: false }).limit(100)
+      : Promise.resolve({ data: [] as Any[] }),
+    // 322 · Lo que capturaron sus asesores (la vista ya filtra por current_aliado_id()).
+    capturaAsesores
+      ? db.from('v_captura_aliado').select('persona_id,asesor_aliado,captura').limit(2000)
       : Promise.resolve({ data: [] as Any[] }),
   ]);
 
@@ -125,18 +134,28 @@ export default async function EspacioAliado() {
       porPersona.set(i.persona_id, { persona_id: i.persona_id, nombre: i.nombre || 'Sin nombre', fecha: fecha ?? i.pide_infonavit_en, pension: null, infonavit: i });
     }
   }
+  // 322 · Sólo se pega a quien ya está en la lista: la captura no agrega personas por su cuenta.
+  for (const c of (cap ?? []) as Any[]) {
+    const cl = porPersona.get(c.persona_id);
+    if (cl) { cl.asesor = (c.asesor_aliado as string | null) ?? null; cl.captura = (c.captura as CapturaAsesor | null) ?? null; }
+  }
   const clientes = Array.from(porPersona.values());
+  const nAsesores = new Set(clientes.map((c) => c.asesor).filter(Boolean)).size;
+  // Trol no contacta, pero este aliado sí cobra comisión: los totales se le enseñan.
+  const verComisiones = trolContacta || capturaAsesores;
 
   return (
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-extrabold">Tus clientes</h1>
         <p className="text-xs text-muted">
-          {trolContacta ? 'Son clientes de Trol: nosotros los contactamos y los atendemos. Aquí ves cómo van.' : 'Son tus clientes: Trol no los contacta. Aquí consultas su información del IMSS y haces su asesoría de pensión.'}
+          {capturaAsesores
+            ? 'Son tus clientes: Trol no los contacta. Tus asesores los registran con la liga de abajo; aquí ves quién registró a cada uno, su información y su propuesta para repartirla.'
+            : trolContacta ? 'Son clientes de Trol: nosotros los contactamos y los atendemos. Aquí ves cómo van.' : 'Son tus clientes: Trol no los contacta. Aquí consultas su información del IMSS y haces su asesoría de pensión.'}
         </p>
       </div>
 
-      <div className={`grid gap-3 ${trolContacta ? 'sm:grid-cols-4' : 'sm:grid-cols-2'}`}>
+      <div className={`grid gap-3 ${verComisiones ? 'sm:grid-cols-4' : 'sm:grid-cols-2'}`}>
         <div className="rounded-2xl border border-line bg-white p-4">
           <div className="text-[11px] uppercase tracking-wide text-muted">Clientes</div>
           <div className="text-2xl font-extrabold">{clientes.length}</div>
@@ -146,7 +165,7 @@ export default async function EspacioAliado() {
           <div className="text-2xl font-extrabold">{a.tiene_wallet ? (a.creditos ?? 0) : '—'}</div>
           <div className="text-[11px] text-muted">{a.tiene_wallet ? (creditosDisponibles != null && creditosDisponibles !== (a.creditos ?? 0) ? `${creditosDisponibles} disponibles (${(a.creditos ?? 0) - creditosDisponibles} apartados por consultas en curso)` : 'Escríbenos para recargar') : 'Escríbenos para activarlos'}</div>
         </div>
-        {trolContacta ? (<>
+        {verComisiones ? (<>
         <div className="rounded-2xl border border-line bg-white p-4">
           <div className="text-[11px] uppercase tracking-wide text-muted">Por pagarte</div>
           <div className="text-2xl font-extrabold">{fmtMXN(porPagar)}</div>
@@ -180,7 +199,9 @@ export default async function EspacioAliado() {
         creditosDisponibles={creditosDisponibles}
       />
 
-      {!trolContacta ? null : link ? (
+      {capturaAsesores ? (
+        link ? <LigaAsesores link={link} qr={qr} asesores={nAsesores} /> : null
+      ) : !trolContacta ? null : link ? (
         <LinkAliado link={link} qr={qr} infonavit={!!a.programa_infonavit} />
       ) : (
         <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900">

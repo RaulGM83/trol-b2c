@@ -136,6 +136,8 @@ export interface Aliado {
   solo_pension?: boolean;
   /** 305 · false = el cliente es del aliado: sin teléfono, sin asesor de Trol. */
   trol_contacta?: boolean;
+  /** 322 · Sus asesores registran prospectos en el formulario público /a/<codigo>. */
+  captura_asesores?: boolean;
 }
 
 /** Aliado referidor autenticado, o null. */

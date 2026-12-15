@@ -9,12 +9,18 @@ import { InfonavitDetalle, RES_INFONAVIT, docsFaltantes, etapaIndice, etapaNombr
 import { AgregarCliente } from '@/components/trol3/AgregarCliente';
 import { AgregarTelefono } from '@/components/trol3/AgregarTelefono';
 
+/** 322 · Lo que declaró el asesor del aliado en la primera sesión. No verificado. */
+export interface CapturaAsesor { telefono?: string; necesidad?: string; cotiza?: boolean; saldo_infonavit?: number; uso_infonavit?: boolean }
+
 export interface ClienteAliado {
   persona_id: string;
   nombre: string;
   fecha: string; // última actividad conocida
   pension: FilaResultadoAliado | null;
   infonavit: FilaInfonavitAliado | null;
+  /** 322 · Asesor del aliado que lo registró en el formulario /a/<codigo>, y lo que capturó. */
+  asesor?: string | null;
+  captura?: CapturaAsesor | null;
 }
 
 type Filtro = 'todos' | 'accion' | 'pension' | 'infonavit' | 'tramite';
@@ -69,6 +75,8 @@ export function ClientesAliado({ clientes, productos, creditos, tieneWallet, ali
 }) {
   const [q, setQ] = useState('');
   const [filtro, setFiltro] = useState<Filtro>('todos');
+  const [asesor, setAsesor] = useState('');
+  const asesores = useMemo(() => Array.from(new Set(clientes.map((c) => c.asesor).filter((x): x is string => !!x))).sort((a, b) => a.localeCompare(b, 'es')), [clientes]);
   const [abierto, setAbierto] = useState<string | null>(clientes.length === 1 ? clientes[0].persona_id : null);
   const [tab, setTab] = useState<Record<string, 'pension' | 'infonavit'>>({});
 
@@ -77,14 +85,15 @@ export function ClientesAliado({ clientes, productos, creditos, tieneWallet, ali
     conMeta.sort((a, b) => b.sigue.prioridad - a.sigue.prioridad || (b.c.fecha > a.c.fecha ? 1 : b.c.fecha < a.c.fecha ? -1 : 0));
     const qq = q.trim().toLowerCase();
     return conMeta.filter(({ c, sigue }) => {
-      if (qq && !c.nombre.toLowerCase().includes(qq)) return false;
+      if (qq && !c.nombre.toLowerCase().includes(qq) && !(c.asesor ?? '').toLowerCase().includes(qq)) return false;
+      if (asesor && (asesor === '__sin' ? !!c.asesor : c.asesor !== asesor)) return false;
       if (filtro === 'accion') return sigue.prioridad === 2;
       if (filtro === 'pension') return !!c.pension && (c.pension.estado === 'listo' || (c.pension.compras ?? []).length > 0);
       if (filtro === 'infonavit') return !!c.infonavit;
       if (filtro === 'tramite') return !!c.infonavit && (c.infonavit.resultado === 'con_monto' || c.infonavit.resultado === 'en_tramite') && etapaIndice(c.infonavit.etapa) >= 1 && etapaIndice(c.infonavit.etapa) < 6;
       return true;
     });
-  }, [clientes, q, filtro]);
+  }, [clientes, q, filtro, asesor]);
 
   const n = clientes.length;
   const precalificados = clientes.filter((c) => c.infonavit?.resultado === 'con_monto').length;
@@ -116,7 +125,14 @@ export function ClientesAliado({ clientes, productos, creditos, tieneWallet, ali
 
       {n > 0 ? (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar por nombre" className="w-full rounded-lg border border-line px-3 py-1.5 text-xs sm:w-56" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={asesores.length ? 'Buscar por cliente o asesor' : 'Buscar por nombre'} aria-label="Buscar" className="w-full rounded-lg border border-line px-3 py-1.5 text-xs sm:w-56" />
+          {asesores.length ? (
+            <select value={asesor} onChange={(e) => setAsesor(e.target.value)} aria-label="Filtrar por asesor" className="w-full rounded-lg border border-line bg-white px-2 py-1.5 text-xs sm:w-48">
+              <option value="">Todos los asesores ({asesores.length})</option>
+              {asesores.map((a) => <option key={a} value={a}>{a} ({clientes.filter((c) => c.asesor === a).length})</option>)}
+              {clientes.some((c) => !c.asesor) ? <option value="__sin">Sin asesor</option> : null}
+            </select>
+          ) : null}
           <div className="flex flex-wrap gap-1">
             {FILTROS.map(([k, label, cnt]) => (
               <button key={k} onClick={() => setFiltro(k)} className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${filtro === k ? 'bg-ink text-white' : 'bg-cream text-ink hover:bg-line'}`}>
@@ -144,6 +160,7 @@ export function ClientesAliado({ clientes, productos, creditos, tieneWallet, ali
                   <span className="min-w-[160px] flex-1">
                     <b className="text-sm">{c.nombre}</b>
                     <span className="ml-2 text-[11px] text-muted">{fecha(c.fecha)}</span>
+                    {c.asesor ? <span className="ml-2 rounded-full bg-cream px-2 py-0.5 text-[11px] font-semibold text-ink">Asesor: {c.asesor}</span> : null}
                   </span>
                   <span className="flex flex-wrap gap-1">
                     {(c.pension?.precliente || c.infonavit?.precliente) && !(c.pension?.tiene_telefono || c.infonavit?.tiene_telefono) ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Sin teléfono</span> : null}
@@ -156,6 +173,19 @@ export function ClientesAliado({ clientes, productos, creditos, tieneWallet, ali
 
                 {open ? (
                   <div className="mb-3 rounded-xl border border-line bg-cream/40 p-3">
+                    {c.asesor ? (
+                      <div className="mb-3 rounded-lg border border-line bg-white p-3 text-xs">
+                        <div className="font-semibold">Registrado por {c.asesor}</div>
+                        <dl className="mt-1.5 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                          {c.captura?.telefono ? <div><dt className="inline text-muted">Celular: </dt><dd className="inline">{c.captura.telefono}</dd></div> : null}
+                          {typeof c.captura?.cotiza === 'boolean' ? <div><dt className="inline text-muted">Cotiza hoy: </dt><dd className="inline">{c.captura.cotiza ? 'Sí' : 'No'}</dd></div> : null}
+                          {c.captura?.saldo_infonavit != null ? <div><dt className="inline text-muted">Saldo Infonavit que dijo: </dt><dd className="inline">{money(c.captura.saldo_infonavit)}</dd></div> : null}
+                          {typeof c.captura?.uso_infonavit === 'boolean' ? <div><dt className="inline text-muted">Ya usó su crédito: </dt><dd className="inline">{c.captura.uso_infonavit ? 'Sí' : 'No'}</dd></div> : null}
+                        </dl>
+                        {c.captura?.necesidad ? <p className="mt-1.5"><span className="text-muted">Necesidad: </span>{c.captura.necesidad}</p> : null}
+                        <p className="mt-1.5 text-[11px] text-muted">Datos dichos por el prospecto al asesor; los verificados están abajo.</p>
+                      </div>
+                    ) : null}
                     {(c.pension?.precliente || c.infonavit?.precliente) && !(c.pension?.tiene_telefono || c.infonavit?.tiene_telefono) ? <AgregarTelefono persona={c.persona_id} nombre={c.nombre} /> : null}
                     {programaInfonavit ? (
                       <div className="mb-3 flex gap-1 border-b border-line">

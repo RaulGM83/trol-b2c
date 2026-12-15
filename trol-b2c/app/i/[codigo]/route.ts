@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { waInvitacionBot, waInvitacionInfonavit, esCodigoInfonavit } from '@/lib/whatsapp';
 
 // Link corto de invitación con marca: app.trol.mx/i/<codigo>.
@@ -50,10 +51,27 @@ async function registrarClic(codigo: string, req: Request): Promise<void> {
 // no en WhatsApp (la página registra su propia visita y ofrece el chat como alternativa).
 const LANDING_WEB: Record<string, string> = { fip2026: '/fip', millas2026: '/millas' };
 
+// 322 · Aliados con captura por asesores: su liga no va al bot, va al formulario /a/<codigo>.
+// Una lectura corta con la llave de servicio; si falla, la liga se comporta como siempre.
+async function esCapturaAsesores(codigo: string): Promise<boolean> {
+  if (!codigo) return false;
+  try {
+    const db = createAdminClient().schema('trol3');
+    const { data: ci } = await db.from('codigos_invitacion').select('aliado_id,activo').eq('codigo', codigo.toLowerCase()).maybeSingle();
+    const aliadoId = (ci as { aliado_id?: string | null; activo?: boolean } | null)?.activo ? (ci as { aliado_id?: string | null }).aliado_id : null;
+    if (!aliadoId) return false;
+    const { data: a } = await db.from('aliados').select('activo,captura_asesores').eq('id', aliadoId).maybeSingle();
+    return !!(a as { activo?: boolean; captura_asesores?: boolean } | null)?.activo && !!(a as { captura_asesores?: boolean }).captura_asesores;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET(req: Request, { params }: { params: { codigo: string } }) {
   const codigo = (params.codigo ?? '').slice(0, 64);
   if (LANDING_WEB[codigo]) return NextResponse.redirect(new URL(LANDING_WEB[codigo], req.url));
   await registrarClic(codigo, req);
+  if (await esCapturaAsesores(codigo)) return NextResponse.redirect(new URL(`/a/${encodeURIComponent(codigo.toLowerCase())}`, req.url));
   // Línea de Infonavit (Frans): por el código (segmento "inf" o prefijo "inm") o con ?l=inf.
   const infonavit = new URL(req.url).searchParams.get('l') === 'inf' || esCodigoInfonavit(codigo);
   return NextResponse.redirect(infonavit ? waInvitacionInfonavit(codigo) : waInvitacionBot(codigo));
