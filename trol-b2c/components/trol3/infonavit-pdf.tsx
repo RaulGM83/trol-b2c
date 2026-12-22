@@ -184,7 +184,7 @@ function PaginaNarrativa({ a, d, extendido }: { a: Any; d: ReturnType<typeof der
             <View style={{ width: 26, height: 0.8, backgroundColor: '#C9CCD0', marginTop: 6, marginBottom: 5 }} />
             <Text style={[s.tarSub, { textAlign: 'center' }]}>La compra la pagan</Text>
             <Text style={[s.tarSub, { textAlign: 'center', color: DARK, fontWeight: 700 }]}>tu subcuenta · {mxMiles(d.op.saldo_apl)}</Text>
-            {d.credito > 0 ? <Text style={[s.tarSub, { textAlign: 'center', color: DARK, fontWeight: 700 }]}>+ crédito Infonavit · {mxMiles(d.credito)}</Text> : null}
+            {d.credito > 0 ? <Text style={[s.tarSub, { textAlign: 'center', color: DARK, fontWeight: 700 }]}>+ {d.nombreCredito} · {mxMiles(d.credito)}</Text> : null}
           </View>
           <View style={[s.tarjeta, { flex: 1.5, justifyContent: 'center' }]}>
             <Text style={[s.tarLbl, { textAlign: 'center' }]}>MIENTRAS ES TUYO</Text>
@@ -288,7 +288,7 @@ function SecOperacion({ d }: { d: ReturnType<typeof derivar> }) {
       <Sec t="Cómo se arma la compra" />
       <Text style={{ fontSize: 8.8, marginBottom: 4, lineHeight: 1.4 }}>
         El inmueble se escritura en {mx(op.esc)}. Nadie te pide dinero para comprarlo: se paga con tu ahorro
-        {hayCredito ? ' y un crédito Infonavit que la renta va pagando' : ''}.
+        {hayCredito ? ` y un ${d.nombreCredito} que la renta va pagando` : ''}.{hayCredito && d.banco ? ' La tasa del crédito depende de la institución financiera.' : ''}
       </Text>
       {d.fichaUrl ? (
         <Text style={{ fontSize: 8.4, marginBottom: 6, color: GRAY }}>
@@ -300,8 +300,8 @@ function SecOperacion({ d }: { d: ReturnType<typeof derivar> }) {
         <View style={s.col}>
           <View style={s.suma}><Text style={s.sumaLbl}>Tu Subcuenta de Vivienda, como enganche</Text><Text style={s.sumaVal}>{mx(op.saldo_apl)}</Text></View>
           {hayCredito
-            ? <View style={s.suma}><Text style={s.sumaLbl}>Crédito Infonavit (trae {mx(op.not_credito)} de gastos del crédito incluidos)</Text><Text style={s.sumaVal}>+ {mx(op.credito)}</Text></View>
-            : <View style={s.suma}><Text style={s.sumaLbl}>Crédito Infonavit</Text><Text style={s.sumaVal}>no hace falta</Text></View>}
+            ? <View style={s.suma}><Text style={s.sumaLbl}>{d.banco ? 'Crédito bancario' : 'Crédito Infonavit'} (trae {mx(op.not_credito)} de gastos del crédito incluidos)</Text><Text style={s.sumaVal}>+ {mx(op.credito)}</Text></View>
+            : <View style={s.suma}><Text style={s.sumaLbl}>{d.banco ? 'Crédito bancario' : 'Crédito Infonavit'}</Text><Text style={s.sumaVal}>no hace falta</Text></View>}
           <View style={[s.suma, s.sumaTotal]}><Text style={[s.sumaLbl, { color: DARK, fontWeight: 700 }]}>Valor de escrituración</Text><Text style={s.sumaVal}>{mx(op.esc)}</Text></View>
           {d.sobreprecio > 0 ? (
             <Text style={[s.sup, { marginTop: 4 }]}>

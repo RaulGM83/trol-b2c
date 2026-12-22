@@ -70,6 +70,13 @@ export interface ClienteInfonavit {
   titulares: TitularInfonavit[];
   /** Sustituye a la tasa ponderada calculada. */
   tasa_manual?: number;
+  /**
+   * 323 · Quién presta. 'banco' = Cuenta Infonavit + Crédito Bancario: el saldo de vivienda entra
+   * igual, pero el crédito es de una institución financiera, así que el monto máximo de Infonavit
+   * no aplica y la tasa es la que dé el banco (`tasa_manual`; sin ella se usa la de Infonavit como
+   * referencia). Ausente = crédito Infonavit, como siempre.
+   */
+  esquema?: 'infonavit' | 'banco';
 }
 
 export interface InmuebleInfonavit {
@@ -481,7 +488,8 @@ export function calcular(
   if (op.credito < sup.credito_minimo) {
     senales.push(`credito_bajo_minimo:${(sup.credito_minimo - op.credito).toFixed(0)}`);
   }
-  if (op.credito > dc.monto_max) senales.push('credito_excede_monto_maximo');
+  // 323 · Con crédito bancario el tope de Infonavit no aplica: el monto lo decide el banco.
+  if (cliente.esquema !== 'banco' && op.credito > dc.monto_max) senales.push('credito_excede_monto_maximo');
   if (op.pct_salario > 0.30) senales.push('retencion_arriba_30pct');
   if (op.flujo_mensual < 0) senales.push(`desembolso_mensual:${(-op.flujo_mensual).toFixed(0)}`);
   if (op.not_cliente > 0) senales.push(`notariales_cliente:${op.not_cliente.toFixed(0)}`);

@@ -158,6 +158,11 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
   });
   const [t1, setT1] = useState<TitularInfonavit>(base);
   const [modoCotitular, setModoCotitular] = useState<ModoCotitular>('no');
+  // 323 · Quién presta: Infonavit (default) o un banco con el programa Cuenta Infonavit + Crédito
+  // Bancario, abierto a cualquier cliente. La tasa del banco arranca en la de Infonavit (null) y el
+  // asesor la mueve cuando tiene la propuesta de la institución financiera.
+  const [esquema, setEsquema] = useState<'infonavit' | 'banco'>('infonavit');
+  const [tasaBanco, setTasaBanco] = useState<number | null>(null);
   const [q, setQ] = useState('');
   const [hallazgos, setHallazgos] = useState<Hallazgo[]>([]);
   // Una búsqueda que falla tiene que verse. Antes el error se convertía en
@@ -216,7 +221,11 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
     base_plusvalia: supuestos.base_plusvalia === 'avaluo' ? 'avaluo' : 'escrituracion',
   }), [supuestos]);
 
-  const clienteMotor: ClienteInfonavit = { titulares: conCotitular ? [t1, t2] : [t1] };
+  const banco = esquema === 'banco';
+  const clienteMotor: ClienteInfonavit = {
+    titulares: conCotitular ? [t1, t2] : [t1],
+    ...(banco ? { esquema: 'banco' as const, ...(tasaBanco ? { tasa_manual: tasaBanco } : {}) } : {}),
+  };
 
   // No se puede comprar con la pura subcuenta: Infonavit siempre presta algo. Si ni
   // escriturando al avalúo queda el crédito mínimo, ese inmueble no le sirve a esta
@@ -250,7 +259,7 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
     }
     return venta == null ? 5 : Math.max(5, venta / 12 + 3);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [corteTocado, horizonteElegido, proyectoId, t1, t2, conCotitular, pal, supMotor, sobreprecio]);
+  }, [corteTocado, horizonteElegido, proyectoId, t1, t2, conCotitular, esquema, tasaBanco, pal, supMotor, sobreprecio]);
   const palEff: PalancasInfonavit = { ...pal, corte_anios: corteEfectivo };
 
   const { r, error } = useMemo(() => {
@@ -258,7 +267,7 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
     try { return { r: calcularAsesoriaInfonavit(clienteMotor, inmueble, supMotor, palEff), error: null }; }
     catch (e) { return { r: null as ResultadoInfonavit | null, error: e instanceof Error ? e.message : 'Error de cálculo' }; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [proyectoId, t1, t2, conCotitular, pal, corteEfectivo, supMotor, sobreprecio]);
+  }, [proyectoId, t1, t2, conCotitular, esquema, tasaBanco, pal, corteEfectivo, supMotor, sobreprecio]);
 
   // Sensibilidad: la plusvalía es el supuesto que más mueve la conclusión y casi nunca
   // tiene respaldo de mercado. Ver la ventaja a varias plusvalías evita venderla como certeza.
@@ -272,7 +281,7 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
       } catch { return { g, filas: [] }; }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [proyectoId, t1, t2, conCotitular, pal, corteEfectivo, supMotor, sobreprecio]);
+  }, [proyectoId, t1, t2, conCotitular, esquema, tasaBanco, pal, corteEfectivo, supMotor, sobreprecio]);
 
   // 228 · El motor corrido para todos los inmuebles disponibles, al mismo horizonte, con el
   // semáforo de riesgo. Orden por ventaja (decisión Raúl 10-oct-2026); el semáforo no reordena.
@@ -290,7 +299,7 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
       });
     } catch { return null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [disponibles.length, t1, t2, conCotitular, pal, corteEfectivo, supMotor, factores, horizonteElegido, r?.veredicto.mejor_horizonte]);
+  }, [disponibles.length, t1, t2, conCotitular, esquema, tasaBanco, pal, corteEfectivo, supMotor, factores, horizonteElegido, r?.veredicto.mejor_horizonte]);
 
   if (!disponibles.length) {
     return (
@@ -446,6 +455,38 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
         </section>
       ) : (
       <>
+      {/* ---------------- 323 · Quién presta ---------------- */}
+      <section className={card}>
+        <h2 className={h2}>Tipo de crédito</h2>
+        <div className="mt-3 flex flex-wrap items-end gap-4">
+          <div role="radiogroup" aria-label="Tipo de crédito" className="flex gap-2">
+            {([['infonavit', 'Crédito Infonavit'], ['banco', 'Infonavit + crédito bancario']] as const).map(([k, t]) => (
+              <button key={k} type="button" role="radio" aria-checked={esquema === k} onClick={() => setEsquema(k)}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${esquema === k ? 'border-ink bg-ink text-white' : 'border-line bg-white text-ink hover:bg-cream'}`}>
+                {t}
+              </button>
+            ))}
+          </div>
+          {banco ? (
+            <label className="text-xs font-semibold">
+              Tasa anual del banco (%)
+              <input type="number" step="0.01" min="0" max="40" inputMode="decimal"
+                value={tasaBanco != null ? Number((tasaBanco * 100).toFixed(2)) : ''}
+                placeholder={r ? (r.cliente_derivado.tasa * 100).toFixed(2) : ''}
+                onChange={(e) => { const n = Number(e.target.value); setTasaBanco(e.target.value !== '' && Number.isFinite(n) && n > 0 ? n / 100 : null); }}
+                className="mt-1 block w-28 rounded-lg border border-line px-2 py-1.5 text-sm font-normal" />
+            </label>
+          ) : null}
+        </div>
+        {banco ? (
+          <p className="mt-2 text-xs text-muted">
+            Programa Cuenta Infonavit + Crédito Bancario: el saldo de vivienda entra completo y el resto lo presta un banco, cotice o no el cliente.{' '}
+            <b>La tasa depende de la institución financiera</b>; {tasaBanco != null ? 'estás usando la que capturaste' : `mientras no captures una se usa la de Infonavit como referencia${r ? ` (${(r.cliente_derivado.tasa * 100).toFixed(2)}%)` : ''}`}.
+            El monto y el plazo también los autoriza el banco según los ingresos comprobables; aquí el plazo sigue la regla de edad de Infonavit.
+          </p>
+        ) : null}
+      </section>
+
       {/* ---------------- Datos del titular ---------------- */}
       <section className={card}>
         <h2 className={h2}>Datos del titular</h2>
@@ -702,10 +743,10 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
           <section className={card}>
             <h2 className={h2}>La operación</h2>
             <div className="mt-3 grid grid-cols-2 gap-4 sm:grid-cols-4">
-              <Kpi label="Crédito Infonavit" v={money(r.operacion.credito)} sub={`de ${money(r.cliente_derivado.monto_max)} máximo`} />
-              <Kpi label="Retención mensual" v={money(r.operacion.pmt)} sub={`${pct(r.operacion.pct_salario)} del salario`} />
+              <Kpi label={banco ? 'Crédito bancario' : 'Crédito Infonavit'} v={money(r.operacion.credito)} sub={banco ? 'el monto lo autoriza el banco' : `de ${money(r.cliente_derivado.monto_max)} máximo`} />
+              <Kpi label={banco ? 'Pago mensual' : 'Retención mensual'} v={money(r.operacion.pmt)} sub={`${pct(r.operacion.pct_salario)} del salario`} />
               <Kpi label="Flujo mensual" v={money(r.operacion.flujo_mensual)} sub={r.operacion.flujo_mensual < 0 ? 'lo pone el cliente' : 'le sobra'} alerta={r.operacion.flujo_mensual < 0} />
-              <Kpi label="Tasa y plazo" v={pct(r.cliente_derivado.tasa, 2)} sub={`${r.cliente_derivado.plazo.toFixed(1)} años`} />
+              <Kpi label="Tasa y plazo" v={pct(r.cliente_derivado.tasa, 2)} sub={`${r.cliente_derivado.plazo.toFixed(1)} años${banco ? (tasaBanco != null ? ' · tasa del banco' : ' · tasa de referencia') : ''}`} />
             </div>
             <div className="mt-3 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
               <Mini label="Saldo aplicado" v={money(r.operacion.saldo_apl)} />
@@ -942,7 +983,7 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
               if (!r || !proyecto || !inmueble || !horizonte) return;
               const res = (await guardarAsesoriaInfonavit({
                 personaId,
-                entrada: { titulares: clienteMotor.titulares, inmueble, supuestos: supMotor, palancas: palEff, saldo_sin_confirmar: saldoSinConfirmar, proyecto: { id: proyecto.id, desarrollo: proyecto.desarrollo, zona: proyecto.zona, renta_estimada: proyecto.renta_estimada, plusvalia_validada: proyecto.plusvalia_validada, ficha_url: proyecto.ficha_url ?? null }, sugerencia: sugerencia ? { horizonte_ref: sugerencia.horizonte_ref, factores: sugerencia.factores, reglas: sugerencia.reglas, umbral_empate: Math.round(sugerencia.umbral_empate), sigue_sugerencia: sugerencia.filas[0]?.id === proyecto.id, ranking: sugerencia.filas.map((f) => ({ id: f.id, desarrollo: f.desarrollo, ventaja: Math.round(f.ventaja), credito: Math.round(f.credito), pmt: Math.round(f.pmt), cobertura: Number(f.cobertura.toFixed(2)), pct_salario: Number(f.pct_salario.toFixed(3)), apalancamiento: Number(f.apalancamiento.toFixed(2)), para_saldos_mayores: f.para_saldos_mayores, empate: f.empate, semaforo: f.semaforo, motivos: f.motivos })) } : null },
+                entrada: { titulares: clienteMotor.titulares, ...(banco ? { credito: { esquema: 'banco', tasa_manual: tasaBanco ?? null, tasa_usada: r.cliente_derivado.tasa } } : {}), inmueble, supuestos: supMotor, palancas: palEff, saldo_sin_confirmar: saldoSinConfirmar, proyecto: { id: proyecto.id, desarrollo: proyecto.desarrollo, zona: proyecto.zona, renta_estimada: proyecto.renta_estimada, plusvalia_validada: proyecto.plusvalia_validada, ficha_url: proyecto.ficha_url ?? null }, sugerencia: sugerencia ? { horizonte_ref: sugerencia.horizonte_ref, factores: sugerencia.factores, reglas: sugerencia.reglas, umbral_empate: Math.round(sugerencia.umbral_empate), sigue_sugerencia: sugerencia.filas[0]?.id === proyecto.id, ranking: sugerencia.filas.map((f) => ({ id: f.id, desarrollo: f.desarrollo, ventaja: Math.round(f.ventaja), credito: Math.round(f.credito), pmt: Math.round(f.pmt), cobertura: Number(f.cobertura.toFixed(2)), pct_salario: Number(f.pct_salario.toFixed(3)), apalancamiento: Number(f.apalancamiento.toFixed(2)), para_saldos_mayores: f.para_saldos_mayores, empate: f.empate, semaforo: f.semaforo, motivos: f.motivos })) } : null },
                 resultado: r,
                 proyectoId: proyecto.id,
                 cotitularPersonaId: cotitular?.personaId ?? null,

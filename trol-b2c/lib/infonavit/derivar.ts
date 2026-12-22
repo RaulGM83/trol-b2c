@@ -18,12 +18,16 @@ export function derivar(a: Any) {
   // sobre su entrada congelada, para que el documento mida "el después" en el plazo correcto.
   const corteObjetivo = Math.max(5, aniosVenta + 3);
   let corte = Number(pal.corte_anios ?? 10);
+  // 323 · Infonavit + crédito bancario: el esquema y la tasa capturada viajan congelados en la entrada.
+  const banco = ent.credito?.esquema === 'banco';
+  const tasaManual = Number(ent.credito?.tasa_manual ?? 0);
+  const creditoBanco = banco ? { esquema: 'banco' as const, ...(tasaManual > 0 ? { tasa_manual: tasaManual } : {}) } : {};
   // Siempre se re-deriva con el motor sobre la entrada congelada: así los documentos traen
   // los campos nuevos (recibe_dia, saldo_credito…) aunque la asesoría se haya guardado con un
   // motor anterior, y el corte queda en el default max(5, venta + 3).
   if ((ent.titulares ?? []).length && ent.inmueble) {
     try {
-      r = calcularAsesoriaInfonavit({ titulares: ent.titulares }, ent.inmueble, sup, { ...pal, corte_anios: corteObjetivo }) as Any;
+      r = calcularAsesoriaInfonavit({ titulares: ent.titulares, ...creditoBanco }, ent.inmueble, sup, { ...pal, corte_anios: corteObjetivo }) as Any;
       corte = corteObjetivo;
     } catch { /* si el motor no puede (datos viejos), se queda lo guardado */ }
   }
@@ -34,6 +38,9 @@ export function derivar(a: Any) {
   const hoy = a.created_at ? new Date(a.created_at) : new Date();
   return {
     r, ent, op, pal, sup, inm, tabla, h, fila, det, hoy,
+    // 323 · Para que los documentos digan quién presta y aclaren que la tasa depende del banco.
+    banco, tasaBancoCapturada: banco && tasaManual > 0,
+    nombreCredito: banco ? 'crédito bancario' : 'crédito Infonavit',
     ssvTotal: Number(op.saldo_apl ?? 0) + Number(op.remanente ?? 0),
     efectivo: Number(fila?.efectivo ?? 0),
     // Fallback al efectivo viejo solo si el motor no pudo re-derivar (asesoría muy vieja).

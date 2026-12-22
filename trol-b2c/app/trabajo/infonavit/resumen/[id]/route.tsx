@@ -127,7 +127,7 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
                 <div style={{ display: 'flex', width: 30, height: 2, backgroundColor: '#C9CCD0', marginTop: 14, marginBottom: 10 }} />
                 <div style={{ fontSize: 19, color: DARK, lineHeight: 1.35 }}>
                   {conCredito
-                    ? `La compra la pagan tu subcuenta (${mxMiles(d.op.saldo_apl)}) y un crédito Infonavit (${mxMiles(d.credito)})`
+                    ? `La compra la pagan tu subcuenta (${mxMiles(d.op.saldo_apl)}) y un ${d.nombreCredito} (${mxMiles(d.credito)})`
                     : `La compra la paga tu subcuenta (${mxMiles(d.op.saldo_apl)})`}
                 </div>
               </div>
