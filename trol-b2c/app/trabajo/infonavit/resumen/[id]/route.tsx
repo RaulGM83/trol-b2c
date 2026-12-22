@@ -79,6 +79,10 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
   const d = derivar(a);
   if (!d.fila) return new Response('Escenario incompleto', { status: 422 });
   const conCredito = d.credito > 0;
+  // 325 · Con sobreprecio (se escritura por arriba del precio para darle efectivo): el resumen habla del
+  // precio real del inmueble y pone al frente lo que RECIBE a la firma, no el valor escriturado.
+  const recibeFirma = d.sobreprecio > 0 ? d.sobreprecio : 0;
+  const precioReal = recibeFirma > 0 ? Number(d.op.esc ?? 0) - d.sobreprecioEsc : Number(d.op.esc ?? 0);
   const logoW = Math.round(60 * LOGO_TROL_RATIO);
 
   return new ImageResponse(
@@ -107,11 +111,11 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
             <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: CREAM, padding: '20px 26px', marginTop: 14 }}>
               <div style={{ display: 'flex', alignItems: 'baseline' }}>
                 <div style={{ fontSize: 28, color: DARK }}>Comprar un inmueble de</div>
-                <div style={{ fontSize: 38, fontWeight: 700, color: DARK, marginLeft: 12 }}>{mxMiles(d.op.esc)}</div>
+                <div style={{ fontSize: 38, fontWeight: 700, color: DARK, marginLeft: 12 }}>{mxMiles(precioReal)}</div>
               </div>
-              <div style={{ fontSize: 27, color: DARK, marginTop: 2 }}>usando tu ahorro como enganche.</div>
+              <div style={{ fontSize: 27, color: DARK, marginTop: 2 }}>{recibeFirma > 0 ? `usando tu ahorro como enganche y recibiendo ${mxMiles(recibeFirma)} en efectivo.` : 'usando tu ahorro como enganche.'}</div>
               <div style={{ fontSize: 20, color: GRAY, marginTop: 8 }}>
-                {`${d.desarrollo}${d.zona ? ` · ${d.zona}` : ''} — se pone en renta, tú decides cuándo vender`}
+                {`${d.desarrollo}${d.zona ? ` · ${d.zona}` : ''} — ${recibeFirma > 0 ? `se escritura en ${mxMiles(d.op.esc)} y se pone en renta` : 'se pone en renta, tú decides cuándo vender'}`}
               </div>
             </div>
           </div>
@@ -121,9 +125,9 @@ export async function GET(_req: Request, { params }: { params: { id: string } })
             <Etiqueta t="Así se vería" />
             <div style={{ display: 'flex', gap: 14, marginTop: 14 }}>
               <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: CREAM, padding: '22px 26px', flexGrow: 1, flexBasis: 0 }}>
-                <div style={{ fontSize: 19, fontWeight: 700, color: GRAY, letterSpacing: 1.5 }}>PONES HOY</div>
-                <div style={{ fontSize: 40, fontWeight: 700, color: DARK, marginTop: 6 }}>{d.notCliente > 0 ? mxMiles(d.notCliente) : '$0'}</div>
-                <div style={{ fontSize: 19, color: GRAY, marginTop: 2 }}>{d.notCliente > 0 ? 'gastos notariales, una sola vez' : 'de tu bolsillo'}</div>
+                <div style={{ fontSize: 19, fontWeight: 700, color: GRAY, letterSpacing: 1.5 }}>{recibeFirma > 0 ? 'RECIBES AL FIRMAR' : 'PONES HOY'}</div>
+                <div style={{ fontSize: 40, fontWeight: 700, color: DARK, marginTop: 6 }}>{recibeFirma > 0 ? `+${mxMiles(recibeFirma)}` : d.notCliente > 0 ? mxMiles(d.notCliente) : '$0'}</div>
+                <div style={{ fontSize: 19, color: GRAY, marginTop: 2 }}>{recibeFirma > 0 ? (d.notCliente > 0 ? `en efectivo · pones ${mxMiles(d.notCliente)} de notariales` : 'en efectivo · pones $0') : d.notCliente > 0 ? 'gastos notariales, una sola vez' : 'de tu bolsillo'}</div>
                 <div style={{ display: 'flex', width: 30, height: 2, backgroundColor: '#C9CCD0', marginTop: 14, marginBottom: 10 }} />
                 <div style={{ fontSize: 19, color: DARK, lineHeight: 1.35 }}>
                   {conCredito
