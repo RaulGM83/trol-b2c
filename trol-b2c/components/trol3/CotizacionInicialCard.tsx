@@ -44,6 +44,11 @@ export function CotizacionInicialCard({ personaId, cot, texto, motivo }: {
             Saldo validado {money(cot.saldo)}{cot.credito_max ? ` · crédito Infonavit hasta ${money(cot.credito_max)}` : ''}
             {cot.fecha_saldo ? ` · ${new Date(cot.fecha_saldo).toLocaleDateString('es-MX')}` : ''}. Un titular, supuestos globales.
           </p>
+          {cot.banco ? (
+            <p className="mt-1 mr-1 inline-block rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900">
+              No cotiza: Infonavit + crédito bancario, a tasa y plazo de referencia. Depende del banco y de que compruebe ingresos.
+            </p>
+          ) : null}
           {cot.preliminar ? (
             <p className="mt-1 inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
               Preliminar: sin historial IMSS (salario y monto de la precalificación, {cot.edad_por_nss ? 'edad estimada por el NSS (falta CURP válida)' : 'edad de la CURP'}, Ley 97 asumida). Se recalcula sola cuando llegue.

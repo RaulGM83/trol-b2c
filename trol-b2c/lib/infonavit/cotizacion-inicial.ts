@@ -2,7 +2,10 @@
 // que el asesor los comparta por WhatsApp sin abrir la calculadora.
 //
 // Reglas:
-//  · Sólo con saldo validado (Precalix/broker) y cotizando. Un titular, sin cotitular, con el
+//  · 324 (Raúl, 22-dic-2026): ya no hace falta cotizar. Quien no cotiza se cotiza con el programa Cuenta
+//    Infonavit + Crédito Bancario (`banco`): tasa de referencia (la de Infonavit) y plazo de referencia del
+//    motor; no aplica el tope de Infonavit y el texto avisa que hay que comprobar ingresos ante el banco.
+//  · Sólo con saldo validado (Precalix/broker). Un titular, sin cotitular, con el
 //    sobreprecio mínimo que pida cada inmueble y los supuestos globales.
 //  · Fuera siempre: retención > 30% del salario. Saldo mínimo $100,000.
 //  · SIN tope de "veces su saldo" (Raúl, 29-oct): hay situaciones muy variadas. Con saldo chico puede
@@ -51,6 +54,8 @@ export interface CotizacionInicial {
   /** 301 · Saldo y salario los capturó el aliado a mano porque Precalix no respondió; sin monto autorizado por
    *  Infonavit. Precalix la pisa al llegar. Trae el nombre del aliado. */
   capturado_por?: string;
+  /** 324 · No cotiza: armada con Cuenta Infonavit + Crédito Bancario, a tasa y plazo de referencia. */
+  banco?: boolean;
 }
 
 export function supuestosMotor(s: SupuestosGlobales): Partial<SupuestosInfonavit> {
@@ -88,6 +93,8 @@ export function armarCotizacionInicial(a: {
   edadPorNss?: boolean;
   /** 301 · datos capturados a mano por este aliado. */
   capturadoPor?: string | null;
+  /** 324 · sin relación laboral vigente: crédito bancario de referencia. */
+  banco?: boolean;
 }): CotizacionInicial | null {
   const sup = supuestosMotor(a.supuestos);
   const creditoMin = Number(a.supuestos.credito_minimo ?? 100000);
@@ -104,13 +111,13 @@ export function armarCotizacionInicial(a: {
   const corrida = (h: number): FilaSugerencia[] => {
     try {
       const s = rankearInmuebles({
-        proyectos: disponibles, cliente: { titulares: [a.titular] }, supuestos: sup,
+        proyectos: disponibles, cliente: { titulares: [a.titular], ...(a.banco ? { esquema: 'banco' as const } : {}) }, supuestos: sup,
         palancas: { plusvalia: 0.06, alterno: a.supuestos.alterno, pct_deuda: 0, tasa_deuda: 0.2, corte_anios: Math.max(5, h / 12 + 3) },
         factores, creditoMin, horizonteElegido: h, horizonteFallback: null, reglas,
       });
       // 290: nada que pida más crédito del que Infonavit le autoriza.
       const tope = a.titular.credito_max;
-      return s.filas.filter((f) => f.horizonte === h && !(f.meses_cotizando > 0 && f.pct_salario > 0.30) && !(tope && f.credito > tope + 1));
+      return s.filas.filter((f) => f.horizonte === h && !(f.meses_cotizando > 0 && f.pct_salario > 0.30) && !(!a.banco && tope && f.credito > tope + 1));
     } catch { return []; }
   };
 
@@ -128,7 +135,7 @@ export function armarCotizacionInicial(a: {
     if (mismo) opciones.push(opcion(mismo, PLAZO_LARGO, corto ? 'mismo_inmueble' : 'mayor_potencial', nombres));
   }
   if (!opciones.length) return null;
-  return { saldo: a.titular.ssv, credito_max: a.creditoMax ?? null, fecha_saldo: a.fechaSaldo ?? null, opciones, ...(a.preliminar ? { preliminar: true } : {}), ...(a.edadPorNss ? { edad_por_nss: true } : {}), ...(a.capturadoPor ? { capturado_por: a.capturadoPor } : {}) };
+  return { saldo: a.titular.ssv, credito_max: a.creditoMax ?? null, fecha_saldo: a.fechaSaldo ?? null, opciones, ...(a.banco ? { banco: true } : {}), ...(a.preliminar ? { preliminar: true } : {}), ...(a.edadPorNss ? { edad_por_nss: true } : {}), ...(a.capturadoPor ? { capturado_por: a.capturadoPor } : {}) };
 }
 
 const miles = (n: number) => '$' + (Math.round(Math.abs(n) / 1000) * 1000).toLocaleString('es-MX');
@@ -147,7 +154,8 @@ export function textoWhatsApp(c: CotizacionInicial, primerNombre: string | null,
     lineas.push(`• *Si vendes en ${o.plazo} meses* — ${o.nombre}${o.ubicacion ? ` (${o.ubicacion})` : ''}: ${pone} y al vender recibes ${miles(o.recibe_al_vender)}.${o.ficha_url ? `\n  Ficha: ${o.ficha_url}` : ''}`);
   }
   lineas.push('');
-  lineas.push('Funciona mejor si lo mantienes varios años: mientras cotizas tus aportaciones abonan al crédito, deduces intereses y el crédito trae seguro de vida. También puedes unir tu crédito con el de otra persona.');
+  if (c.banco) lineas.push('Como hoy no cotizas, se hace con el programa Cuenta Infonavit + Crédito Bancario: tu saldo de vivienda entra como enganche y un banco presta el resto. No necesitas estar cotizando, pero sí comprobar ingresos ante el banco. Funciona mejor si lo mantienes varios años.');
+  else lineas.push('Funciona mejor si lo mantienes varios años: mientras cotizas tus aportaciones abonan al crédito, deduces intereses y el crédito trae seguro de vida. También puedes unir tu crédito con el de otra persona.');
   lineas.push('');
   lineas.push((voz === 'aliado' ? 'En Trol no cobran' : 'Nosotros no cobramos') + ' ningún porcentaje de tu saldo (' + (voz === 'aliado' ? 'les paga la constructora), pagan los gastos notariales y, si quieres, administran la renta y lo venden' : 'nos paga la constructora), pagamos los gastos notariales y, si quieres, administramos la renta y lo vendemos') + ' cuando tú decidas.');
   lineas.push('');
@@ -155,6 +163,6 @@ export function textoWhatsApp(c: CotizacionInicial, primerNombre: string | null,
     ? 'Son cifras preliminares con el saldo y salario que nos compartiste (las confirmamos con tu precalificación de Infonavit): asumen'
     : c.preliminar
     ? 'Son cifras preliminares (todavía sin tu historial del IMSS; las afinamos en cuanto lo tengamos): asumen'
-    : 'Son cifras iniciales: asumen') + ' que sigues cotizando con tu salario actual y usan renta y plusvalía estimadas. Pueden mejorar si sumas a otra persona al crédito. ¿Te la explico en una llamada de 20 min? Dime qué día y hora te acomodan.');
+    : 'Son cifras iniciales: asumen') + (c.banco ? ' un crédito bancario a tasa y plazo de referencia (dependen de la institución financiera y de tus ingresos comprobables) y usan renta y plusvalía estimadas.' : ' que sigues cotizando con tu salario actual y usan renta y plusvalía estimadas.') + ' Pueden mejorar si sumas a otra persona al crédito. ¿Te la explico en una llamada de 20 min? Dime qué día y hora te acomodan.');
   return lineas.join('\n');
 }

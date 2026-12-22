@@ -56,7 +56,9 @@ export async function cargarCotizacionInicial(personaId: string, opts: { db?: An
     capturadoPor = ((al as Any)?.nombre as string | undefined) ?? 'el aliado';
   }
   const cotiza = relacion === true || (relacion !== false && e.status_empleo === 'empleado');
-  if (!cotiza) return { ok: false, motivo: 'Infonavit no lo reporta con relación laboral vigente' };
+  // 324 · Ya no hace falta cotizar: sin relación laboral vigente se cotiza con Cuenta Infonavit + Crédito
+  // Bancario, a tasa y plazo de referencia. El texto avisa que hay que comprobar ingresos ante el banco.
+  const banco = !cotiza;
   if (!sup) return { ok: false, motivo: 'Faltan los supuestos globales de Infonavit' };
 
   const map = new Map(((datos ?? []) as Any[]).map((d) => [d.campo, d]));
@@ -92,7 +94,8 @@ export async function cargarCotizacionInicial(personaId: string, opts: { db?: An
     ...extrasInfonavit(map, e.curp),
   });
   // Ley 97 sin semilla no tiene conserva_valor proyectado: se toma 1 (la cotización es inicial).
-  const bloquea = base.faltantes.filter((f) => f !== 'conserva_valor');
+  // 324 · Con banco el salario del IMSS no define nada (la tasa es de referencia y no hay retención de nómina).
+  const bloquea = base.faltantes.filter((f) => f !== 'conserva_valor' && !(banco && f === 'salario_diario'));
   if (bloquea.length) return { ok: false, motivo: `Faltan datos para calcular: ${bloquea.join(', ')}` };
 
   const cot = armarCotizacionInicial({
@@ -104,6 +107,7 @@ export async function cargarCotizacionInicial(personaId: string, opts: { db?: An
     preliminar: sinHistorial || edadPorNss || !!capturadoPor,
     edadPorNss,
     capturadoPor,
+    banco,
   });
   if (Number(e.saldo_infonavit ?? 0) < SALDO_MIN_COTIZACION) return { ok: false, motivo: `Saldo menor a $${SALDO_MIN_COTIZACION.toLocaleString('es-MX')}` };
   if (!cot) {
@@ -111,6 +115,7 @@ export async function cargarCotizacionInicial(personaId: string, opts: { db?: An
     // 290b: lo mínimo que tendría que poner en efectivo (hasta $100,000), como alternativa al cotitular.
     const { data: op } = await db.from('oportunidades').select('efectivo_minimo').eq('persona_id', personaId).eq('codigo', 'compra_inmueble').maybeSingle();
     const ef = Number((op as Any)?.efectivo_minimo ?? 0);
+    if (banco) return { ok: false, motivo: 'Ningún inmueble del catálogo le queda con su saldo (crédito mínimo)' };
     return { ok: false, motivo: tope
       ? `Solo con cotitular: con los $${Math.round(tope).toLocaleString('es-MX')} que le presta Infonavit ningún inmueble del catálogo le alcanza solo. Suma a otra persona que cotice (pareja, hijo o hija) para juntar créditos y saldos.${ef > 0 ? ` Alternativa: poner $${ef.toLocaleString('es-MX')} en efectivo.` : ''}`
       : 'Ningún inmueble del catálogo le queda (crédito mínimo o retención arriba del 30% de su salario)' };

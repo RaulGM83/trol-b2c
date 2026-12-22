@@ -18,13 +18,13 @@ export const metadata: Metadata = metaSitio({
 const WA = '/i/sitio_inf';
 
 const PASOS = [
-  { t: 'Vemos cuánto te presta Infonavit', d: 'Con tu NSS consultamos tu saldo de vivienda y tu crédito. Te mandamos una cotización por WhatsApp, sin costo.' },
+  { t: 'Vemos tu saldo y tu crédito', d: 'Con tu NSS consultamos tu saldo de vivienda y cuánto te presta Infonavit. Si hoy no cotizas, lo armamos con un crédito bancario. Te mandamos una cotización por WhatsApp, sin costo.' },
   { t: 'Eliges un inmueble', d: 'Proyectos nuevos, con el precio y la renta estimada a la vista. Se compra con tu saldo y tu crédito, sin poner enganche de tu bolsa.' },
-  { t: 'Se renta y se paga', d: 'Tus aportaciones patronales abonan al crédito y la renta ayuda a pagarlo. Si quieres, administramos la renta por ti.' },
+  { t: 'Se renta y se paga', d: 'La renta ayuda a pagar el crédito y, si cotizas, tus aportaciones patronales también abonan. Si quieres, administramos la renta por ti.' },
 ];
 
-const SI = ['Estás cotizando con un patrón', 'Tienes $100,000 o más en tu saldo de vivienda', 'No tienes un crédito Infonavit vigente'];
-const NO = ['No estás cotizando hoy: el crédito necesita una relación laboral vigente', 'Ya tienes un crédito Infonavit activo', 'Buscas sacar tu saldo en efectivo: esa opción no la manejamos'];
+const SI = ['Cotizas con un patrón, o no cotizas pero puedes comprobar ingresos ante un banco', 'Tienes $100,000 o más en tu saldo de vivienda', 'No tienes un crédito Infonavit vigente'];
+const NO = ['No cotizas y tampoco puedes comprobar ingresos: sin eso ningún banco presta', 'Ya tienes un crédito Infonavit activo', 'Buscas sacar tu saldo en efectivo: esa opción no la manejamos'];
 
 // Las cinco formas en que un inmueble ayuda al retiro. Cada una enlaza a su guía
 // cuando está publicada; las de fondo legal o fiscal no salen sin revisión.
@@ -40,6 +40,7 @@ const ACTIVO = [
 
 const RIESGOS = [
   { t: 'Si dejas de cotizar', d: 'El crédito sigue y se paga directo. Antes de decidir revisamos contigo qué harías en ese caso.' },
+  { t: 'Si es con crédito bancario', d: 'La tasa, el plazo y el monto los define el banco según tus ingresos comprobables. Las cifras de la cotización son de referencia hasta tener su propuesta.' },
   { t: 'Si no se renta', d: 'Puede haber meses sin inquilino. La renta que mostramos es una estimación con base en la zona, no una garantía.' },
   { t: 'La plusvalía no está asegurada', d: 'El valor de un inmueble puede subir o no. Las cifras de cada cotización son iniciales y estimadas.' },
   { t: 'Tu saldo de vivienda cambia de lugar', d: 'Ese dinero se va al inmueble en lugar de que lo recibas al pensionarte. Por eso conviene verlo junto con tu pensión.' },
@@ -47,8 +48,9 @@ const RIESGOS = [
 
 const FAQS: Faq[] = [
   { pregunta: '¿Cuánto cobra Trol?', respuesta: 'No cobramos ningún porcentaje de tu saldo: nos paga la constructora. Además pagamos los gastos notariales.' },
-  { pregunta: '¿Necesito poner enganche?', respuesta: 'No. La compra se hace con tu saldo de vivienda y tu crédito Infonavit. Si con eso no alcanza, la opción es sumar a otra persona que cotice.' },
-  { pregunta: '¿A nombre de quién queda el inmueble?', respuesta: 'A tu nombre, escriturado ante notario. Es un crédito Infonavit normal.' },
+  { pregunta: '¿Necesito poner enganche?', respuesta: 'No. La compra se hace con tu saldo de vivienda y un crédito, de Infonavit o de un banco. Si con eso no alcanza, la opción es sumar a otra persona que cotice.' },
+  { pregunta: '¿Puedo hacerlo si hoy no cotizo?', respuesta: 'Sí, con el programa Cuenta Infonavit + Crédito Bancario: tu saldo de vivienda entra como enganche y un banco presta el resto. No necesitas estar cotizando, pero sí comprobar ingresos ante el banco, que es quien autoriza el crédito y define la tasa.' },
+  { pregunta: '¿A nombre de quién queda el inmueble?', respuesta: 'A tu nombre, escriturado ante notario. Es un crédito hipotecario normal, de Infonavit o del banco.' },
   { pregunta: '¿Afecta mi pensión?', respuesta: 'Usar el crédito no te quita semanas cotizadas. Lo que cambia es tu saldo de vivienda: se va al inmueble en lugar de que lo recibas al pensionarte.' },
   { pregunta: '¿Puedo comprar con mi pareja o un familiar?', respuesta: 'Sí. Se pueden sumar los créditos y los saldos de dos personas que cotizan para alcanzar un inmueble.' },
   { pregunta: '¿Me van a pedir mi contraseña de Mi Cuenta Infonavit?', respuesta: 'No. Nunca pedimos contraseñas ni depósitos para precalificarte. Trol es una asesoría independiente; no somos el Infonavit.' },

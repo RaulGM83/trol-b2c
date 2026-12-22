@@ -21,7 +21,9 @@ export function derivar(a: Any) {
   // 323 · Infonavit + crédito bancario: el esquema y la tasa capturada viajan congelados en la entrada.
   const banco = ent.credito?.esquema === 'banco';
   const tasaManual = Number(ent.credito?.tasa_manual ?? 0);
-  const creditoBanco = banco ? { esquema: 'banco' as const, ...(tasaManual > 0 ? { tasa_manual: tasaManual } : {}) } : {};
+  // 324 · El plazo se congela siempre (capturado o el de referencia del día): así el documento no cambia si cambia la regla.
+  const plazoManual = Number(ent.credito?.plazo_manual ?? ent.credito?.plazo_usado ?? 0);
+  const creditoBanco = banco ? { esquema: 'banco' as const, ...(tasaManual > 0 ? { tasa_manual: tasaManual } : {}), ...(plazoManual > 0 ? { plazo_manual: plazoManual } : {}) } : {};
   // Siempre se re-deriva con el motor sobre la entrada congelada: así los documentos traen
   // los campos nuevos (recibe_dia, saldo_credito…) aunque la asesoría se haya guardado con un
   // motor anterior, y el corte queda en el default max(5, venta + 3).

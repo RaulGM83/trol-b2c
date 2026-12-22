@@ -77,6 +77,20 @@ export interface ClienteInfonavit {
    * referencia). Ausente = crédito Infonavit, como siempre.
    */
   esquema?: 'infonavit' | 'banco';
+  /**
+   * 324 · Plazo del crédito en años, cuando lo fija el banco. Sin él, con crédito bancario se usa
+   * `plazoBancoReferencia`; con crédito Infonavit, la regla de edad de siempre.
+   */
+  plazo_manual?: number;
+}
+
+/**
+ * 324 · Plazo de referencia de un crédito bancario mientras no hay propuesta de la institución:
+ * hasta 20 años, sin pasar de los 75 de edad al terminar, y nunca menos de 5. Es un supuesto de
+ * Trol; cada banco tiene su regla.
+ */
+export function plazoBancoReferencia(edad: number): number {
+  return Math.max(5, Math.min(20, 75 - (edad > 0 ? edad : 55)));
 }
 
 export interface InmuebleInfonavit {
@@ -198,7 +212,11 @@ function derivarCliente(cliente: ClienteInfonavit, sup: SupuestosInfonavit): Cli
   // En crédito conyugal el plazo lo determina el titular de MAYOR edad.
   // 290: cada titular con su límite (70 H / 75 M); manda el que deja menos años.
   const limites = [t1, t2].filter((t) => t.edad > 0).map((t) => (t.edad_limite ?? 70) - t.edad);
-  const plazo = Math.max(1, Math.min(30, limites.length ? Math.min(...limites) : 70 - Math.max(t1.edad, t2.edad)));
+  const plazoInfonavit = Math.max(1, Math.min(30, limites.length ? Math.min(...limites) : 70 - Math.max(t1.edad, t2.edad)));
+  // 324 · Con banco el plazo no sigue la regla de Infonavit: el capturado, o el de referencia.
+  const plazo = cliente.plazo_manual && cliente.plazo_manual > 0
+    ? Math.max(1, Math.min(30, cliente.plazo_manual))
+    : cliente.esquema === 'banco' ? plazoBancoReferencia(Math.max(t1.edad, t2.edad)) : plazoInfonavit;
   const ingresoAnual = Math.max(t1.ingreso_real ?? 0, t2.ingreso_real ?? 0) * 12;
   // LISR 151-IV: menor entre 15% del ingreso anual y 5 UMA anuales, neto de lo ya usado.
   const topeDeduccion = Math.max(0, Math.min(ingresoAnual * 0.15, 5 * sup.uma_mensual * 12)
