@@ -161,7 +161,7 @@ export function AsesoriaInfonavit({ personaId, cliente, base, origen, saldo, pro
   // 323 · Quién presta: Infonavit (default) o un banco con el programa Cuenta Infonavit + Crédito
   // Bancario, abierto a cualquier cliente. La tasa del banco arranca en la de Infonavit (null) y el
   // asesor la mueve cuando tiene la propuesta de la institución financiera.
-  const [esquema, setEsquema] = useState<'infonavit' | 'banco'>('infonavit');
+  const [esquema, setEsquema] = useState<'infonavit' | 'banco'>(cliente.cotiza ? 'infonavit' : 'banco');
   const [tasaBanco, setTasaBanco] = useState<number | null>(null);
   // 324 · Plazo del banco en años; null = el de referencia del motor (hasta 20 años, sin pasar de 75 de edad).
   const [plazoBanco, setPlazoBanco] = useState<number | null>(null);

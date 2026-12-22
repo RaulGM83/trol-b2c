@@ -247,7 +247,8 @@ export default async function Expediente({ params, searchParams }: { params: { i
   const relInf = datosMap.get('relacion_laboral_vigente');
   const relacionInfonavit: boolean | null = relInf?.capa === 'validado' && typeof relInf?.valor === 'boolean' ? relInf.valor : null;
   const cotizaInf = cotizaParaInfonavit(relacionInfonavit, e.status_empleo ?? null);
-  const aplicaInfonavit = cotizaInf && Number(e.saldo_infonavit ?? 0) > umbralInfonavit;
+  // 324 · Ya no hace falta cotizar: quien no cotiza se asesora con Infonavit + crédito bancario. Basta el saldo.
+  const aplicaInfonavit = Number(e.saldo_infonavit ?? 0) > umbralInfonavit;
   let proyectosInf: Proyecto[] = [];
   let historialInf: AsesoriaGuardada[] = [];
   let baseInfonavit: ReturnType<typeof titularDesdeExpediente> | null = null;
