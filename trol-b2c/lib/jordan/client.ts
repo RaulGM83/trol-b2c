@@ -24,6 +24,7 @@ export type EstadoVentanilla = 'recibida' | 'en_ventanilla' | 'lista' | 'error' 
 export type EstadoActa = 'QUEUED' | 'PROCESSING' | 'DONE' | 'ERROR' | 'CANCELLED';
 export type EstadoVigencia = 'processing' | 'completed' | 'failed';
 export type EstadoNss = 'en_proceso' | 'lista' | 'error' | 'cancelada';
+export type EstadoAlterno = 'processing' | 'completed' | 'failed';
 
 export type Ventanilla = {
   sid: string; curp: string; nss: string; estado: EstadoVentanilla;
@@ -44,6 +45,13 @@ export type BusquedaNss = {
   id: string; estado: EstadoNss; curp?: string; nss?: string | null; pdf_disponible?: boolean;
   creditos_cobrados?: number; error_code?: string; error_message?: string; error?: string;
 };
+/** 326 · Semanas Alterno (docs/semanas-alterno): semanas + reporte PDF sólo con CURP. `error` sólo en failed. */
+export type Alterno = {
+  id: string; status: EstadoAlterno; curp?: string; external_id?: string; semanas_cotizadas?: number;
+  price_if_done?: number; creditos_restantes?: number; pdf_url?: string; error?: string;
+};
+/** Créditos de una consulta alterna entregada (las fallidas no cobran). */
+export const CREDITOS_ALTERNO = 4;
 export type EstadoServicio = {
   abierto: boolean; dias?: string; hora_inicio: string; hora_fin: string; zona?: string; motivo?: string;
   proxima_apertura?: string | null; costo_creditos?: number; eta_min?: number;
@@ -60,7 +68,7 @@ function apiKey() {
 }
 
 /** Dónde recibe la app los avisos de Jordan. En producción app.trol.mx. */
-export function webhookUrl(servicio: 'ventanilla' | 'actas' | 'vigencias' | 'nss') {
+export function webhookUrl(servicio: 'ventanilla' | 'actas' | 'vigencias' | 'nss' | 'alterno') {
   const base = process.env.JORDAN_WEBHOOK_BASE || process.env.NEXT_PUBLIC_SITE_URL || 'https://app.trol.mx';
   return `${base.replace(/\/$/, '')}/api/jordan/${servicio}`;
 }
@@ -138,6 +146,19 @@ export async function crearNss(args: { curp: string }) {
 export const verNss = (id: string) => llamar<BusquedaNss>(`/nss/${encodeURIComponent(id)}`);
 export const cancelarNss = (id: string) => llamar<BusquedaNss>(`/nss/${encodeURIComponent(id)}/cancelar`, { method: 'POST' });
 
+// ── Semanas Alterno (326) ────────────────────────────────────────────────────
+/** POST /semanas-alterno. 4 créditos, sólo si entrega. `externalId` = id de la consulta trol3: repetirlo no duplica el cobro.
+ *  Una en proceso por CURP: si el 409 trae el `id` de la que ya corre, se reutiliza. */
+export async function crearAlterno(args: { curp: string; externalId: string }) {
+  try {
+    return await llamar<Alterno>('/semanas-alterno', { method: 'POST', body: JSON.stringify({ curp: args.curp, webhook_url: webhookUrl('alterno'), external_id: args.externalId }) });
+  } catch (e) {
+    if (e instanceof JordanError && e.status === 409 && e.extra?.id) return { id: String(e.extra.id), status: 'processing' as const } as Alterno;
+    throw e;
+  }
+}
+export const verAlterno = (id: string) => llamar<Alterno>(`/semanas-alterno/${encodeURIComponent(id)}`);
+
 // ── PDF ──────────────────────────────────────────────────────────────────────
 /** Descarga con la llave (no con el enlace firmado del payload: ese es una llave en sí y no lo guardamos). */
 export async function descargarPdf(path: string): Promise<Buffer> {
@@ -151,6 +172,7 @@ export async function descargarPdf(path: string): Promise<Buffer> {
 }
 export const pdfVentanilla = (sid: string) => descargarPdf(`/ventanilla/${encodeURIComponent(sid)}/pdf`);
 export const pdfActa = (id: string) => descargarPdf(`/actas/${encodeURIComponent(id)}/pdf`);
+export const pdfAlterno = (id: string) => descargarPdf(`/semanas-alterno/${encodeURIComponent(id)}/pdf`);
 export const pdfVigencia = (id: string) => descargarPdf(`/consulta/${encodeURIComponent(id)}/pdf`);
 /** Sólo el mismo día: después Jordan responde 410 PDF_EXPIRED. */
 export const pdfNss = (id: string) => descargarPdf(`/nss/${encodeURIComponent(id)}/pdf`);

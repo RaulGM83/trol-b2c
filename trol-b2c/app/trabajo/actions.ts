@@ -9,7 +9,7 @@ import type { SnapshotEscenario } from '@/lib/viraal/snapshot';
 import { titularDesdeExpediente, extrasInfonavit } from '@/lib/infonavit/prefill';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { avisar } from '@/lib/trol3/avisar';
-import { crearActa, crearNss, crearVigencia, JordanError, TIPOS_ACTA, type TipoActa } from '@/lib/jordan/client';
+import { crearActa, crearAlterno, crearNss, crearVigencia, JordanError, TIPOS_ACTA, type TipoActa } from '@/lib/jordan/client';
 import { cerrarRechazada, lanzarVentanilla } from '@/lib/jordan/ventanilla';
 import { sincronizarConsultaJordan } from '@/lib/jordan/procesar';
 import { extraerPropuestas } from '@/lib/granola/procesar';
@@ -512,6 +512,37 @@ export async function pedirVentanilla(personaId: string, motivo: string, autoriz
     const r = await cerrarConsultaRechazada(res.consulta_id, personaId, e);
     const apagado = e instanceof JordanError && e.status === 503;
     return apagado ? fail(`La búsqueda de NSS de Jordan no está disponible ahora (${r.error}). Captura el NSS a mano y vuelve a pedir la ventanilla.`) : r;
+  }
+}
+
+/** 326 · Semanas por el servicio alterno de Jordan (sólo CURP, 4 créditos y sólo si entrega). Va antes de ventanilla:
+ *  con `encadenar`, si falla sigue sola a ventanilla (buscando el NSS si hace falta). */
+export async function pedirAlterno(personaId: string, motivo: string, encadenar = true, autorizado = false) {
+  const m = await requireMiembro();
+  const admin = createAdminClient().schema('trol3');
+  const [{ data: p }, { data: nss }] = await Promise.all([
+    admin.from('personas').select('curp').eq('id', personaId).maybeSingle(),
+    admin.from('v_mejor_dato').select('valor').eq('persona_id', personaId).eq('campo', 'nss').maybeSingle(),
+  ]);
+  const curp = (p?.curp as string | null)?.trim().toUpperCase();
+  if (!curp || curp.length !== 18) return fail('Falta la CURP.');
+  const tieneNss = String((nss?.valor as unknown) ?? '').replace(/\D/g, '').length === 11;
+  if (encadenar && !tieneNss) {
+    const { count: avisos } = await admin.from('aceptaciones_aviso').select('id', { count: 'exact', head: true }).eq('persona_id', personaId);
+    if (!avisos && !autorizado) return fail('Confirma que el titular autorizó consultar sus datos en el IMSS.');
+  }
+  const { data, error } = await admin.rpc('pedir_consulta', { p_persona: personaId, p_tipo: 'imss_alterno', p_actor: 'asesor', p_actor_id: m.id, p_pagador: 'trol', p_notificar: false, p_motivo: motivo || 'semanas alterno: la consulta automática no pudo', p_forzar: false, p_proveedor: 'jordan_alterno' });
+  if (error) return fail(error);
+  const res = data as { ok?: boolean; consulta_id?: string; motivo?: string };
+  if (!res?.ok || !res.consulta_id) return fail(res?.motivo === 'alterno_en_curso' ? 'Ya hay una consulta alterna en curso para esta persona.' : `No enviada: ${res?.motivo ?? 'sin motivo'}`);
+  try {
+    const a = await crearAlterno({ curp, externalId: res.consulta_id });
+    await admin.from('consultas').update({ estado: 'en_proceso' }).eq('id', res.consulta_id);
+    await admin.rpc('anotar_consulta', { p_consulta: res.consulta_id, p_extra: { jordan_id: a.id, estado_jordan: a.status, encadenar_ventanilla: !!encadenar, motivo_ventanilla: motivo || 'ventanilla: el servicio alterno no pudo', enviado_en: new Date().toISOString() } });
+    revalidatePath(`/trabajo/p/${personaId}`);
+    return ok({ consulta_id: res.consulta_id, jordan_id: a.id });
+  } catch (e) {
+    return cerrarConsultaRechazada(res.consulta_id, personaId, e);
   }
 }
 

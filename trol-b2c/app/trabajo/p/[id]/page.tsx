@@ -10,7 +10,7 @@ import { ExpedienteAcciones, ConsultaForm, NotaForm, CitaForm, SaldoInfonavitAcc
 import { DatosTabla, type DatoRow } from '@/components/trol3/DatosTabla';
 import { CredencialInfonavit } from '@/components/trol3/CredencialInfonavit';
 import { ContactoEditable } from '@/components/trol3/ContactoEditable';
-import { VentanillaBloque, ActasBloque, VigenciaBloque, type ConsultaJordan, type ServicioInfo } from '@/components/trol3/JordanOnDemand';
+import { AlternoBloque, VentanillaBloque, ActasBloque, VigenciaBloque, type ConsultaJordan, type ServicioInfo } from '@/components/trol3/JordanOnDemand';
 import { AgendarBoton, type LinkCitas } from '@/components/trol3/Citas';
 import { ReunionesPanel, type ReunionRow } from '@/components/trol3/Reuniones';
 import { ventanillaEstado, actasEstado, horarioLegible, MXN_POR_CREDITO, type EstadoServicio } from '@/lib/jordan/client';
@@ -84,7 +84,7 @@ export default async function Expediente({ params, searchParams }: { params: { i
   const [{ data: ultimaImss }, { data: proveedores }, { data: consultasJordan }] = await Promise.all([
     db.from('v_ultima_consulta_imss').select('*').eq('persona_id', params.id).maybeSingle(),
     db.from('proveedores').select('codigo,nombre,costo_unitario').eq('activo', true),
-    db.from('consultas').select('id,tipo,estado,error,created_at,completed_at,payload_in').eq('persona_id', params.id).in('tipo', ['imss_ventanilla', 'acta', 'vigencia_imss', 'nss_imss']).order('created_at', { ascending: false }).limit(16),
+    db.from('consultas').select('id,tipo,estado,error,created_at,completed_at,payload_in').eq('persona_id', params.id).in('tipo', ['imss_ventanilla', 'acta', 'vigencia_imss', 'nss_imss', 'imss_alterno']).order('created_at', { ascending: false }).limit(20),
   ]);
   const costoProv = (codigo: string) => { const x = (proveedores ?? []).find((p: Any) => p.codigo === codigo); return x?.costo_unitario == null ? null : Number(x.costo_unitario); };
   const [svcVentanilla, svcActas, { data: linkCitas }, { data: reuniones }] = await Promise.all([infoServicio(ventanillaEstado, costoProv('jordan_ventanilla')), infoServicio(actasEstado, costoProv('jordan_actas')), db.rpc('link_citas_para', { p_persona: params.id }), db.from('v_reuniones').select('*').eq('persona_id', params.id).order('inicio', { ascending: false }).limit(6)]);
@@ -94,6 +94,9 @@ export default async function Expediente({ params, searchParams }: { params: { i
   // 321 · búsqueda de NSS (para poder pedir ventanilla sin tenerlo) y si el titular ya aceptó el aviso.
   const nssAbierta = cj.find((c) => c.tipo === 'nss_imss' && ['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
   const nssUltima = cj.find((c) => c.tipo === 'nss_imss' && !['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
+  // 326 · servicio alterno de semanas (sólo CURP): va antes de ventanilla.
+  const alternoAbierta = cj.find((c) => c.tipo === 'imss_alterno' && ['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
+  const alternoUltima = cj.find((c) => c.tipo === 'imss_alterno' && !['solicitada', 'en_proceso'].includes(c.estado)) ?? null;
   const { count: avisosAceptados } = await db.from('aceptaciones_aviso').select('id', { count: 'exact', head: true }).eq('persona_id', params.id);
   const actasAbiertas = cj.filter((c) => c.tipo === 'acta' && ['solicitada', 'en_proceso'].includes(c.estado));
   const actasUltimas = cj.filter((c) => c.tipo === 'acta' && !['solicitada', 'en_proceso'].includes(c.estado));
@@ -848,6 +851,19 @@ export default async function Expediente({ params, searchParams }: { params: { i
                 ultima={(ultimaImss ?? null) as UltimaConsulta | null}
                 inconsistencia={inconsistencia}
                 proveedores={((proveedores ?? []) as Any[]).map((p) => ({ codigo: p.codigo, nombre: p.nombre, costo_unitario: p.costo_unitario == null ? null : Number(p.costo_unitario) })) as Proveedor[]}
+              />
+              <AlternoBloque
+                personaId={e.persona_id}
+                costo={costoProv('jordan_alterno')}
+                costoNss={costoProv('jordan_nss')}
+                costoVentanilla={svcVentanilla?.costo ?? costoProv('jordan_ventanilla')}
+                tieneCurp={!!e.curp}
+                tieneNss={String((datosMap.get('nss')?.valor as unknown) ?? '').replace(/\D/g, '').length === 11}
+                tieneAviso={!!avisosAceptados}
+                abierta={alternoAbierta}
+                ultima={alternoUltima}
+                enCadena={!!ventanillaAbierta || !!nssAbierta}
+                mostrar={['error', 'sin_resultado'].includes(String((ultimaImss as Any)?.estado ?? ''))}
               />
               <VentanillaBloque
                 personaId={e.persona_id}

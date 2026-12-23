@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { declararAsesor, pedirActa, pedirVentanilla, pedirVigencia, revisarConsultaJordan } from '@/app/trabajo/actions';
+import { declararAsesor, pedirActa, pedirAlterno, pedirVentanilla, pedirVigencia, revisarConsultaJordan } from '@/app/trabajo/actions';
 import type { TipoActa } from '@/lib/jordan/client';
 
 // Los dos servicios on demand de Jordan (132). Individuales, con el costo a la
@@ -76,6 +76,70 @@ function NssManual({ personaId }: { personaId: string }) {
         })}>{pending ? '…' : 'Guardar'}</button>
       </div>
       {msg && <p className="mt-1 text-red-700">{msg}</p>}
+    </div>
+  );
+}
+
+/** 326 · Semanas Alterno: reporte de semanas sólo con la CURP. Va antes de ventanilla (trae ~40% de los casos y
+ *  sólo se cobra si entrega). Con la casilla marcada, si falla la ventanilla sale sola. */
+export function AlternoBloque({ personaId, costo, costoNss, costoVentanilla, tieneCurp, tieneNss, tieneAviso, abierta, ultima, enCadena, mostrar }: {
+  personaId: string; costo: number | null; costoNss: number | null; costoVentanilla: number | null; tieneCurp: boolean; tieneNss: boolean; tieneAviso: boolean;
+  abierta: ConsultaJordan | null; ultima: ConsultaJordan | null; enCadena: boolean; mostrar: boolean;
+}) {
+  const router = useRouter();
+  const [confirmando, setConfirmando] = useState(false);
+  const [encadenar, setEncadenar] = useState(true);
+  const [autorizo, setAutorizo] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [msg, setMsg] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const abiertaId = abierta?.id ?? null;
+  // Suele tardar segundos: la pantalla pregunta sola cada 15 s mientras está abierta.
+  useEffect(() => {
+    if (!abiertaId) return;
+    let vivo = true;
+    const t = setInterval(async () => {
+      const r = (await revisarConsultaJordan(abiertaId, personaId)) as R;
+      if (!vivo) return;
+      if (r.ok && r.cambio) { setMsg(r.mensaje ?? null); router.refresh(); }
+    }, 15000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [abiertaId, personaId, router]);
+  if (!mostrar && !abierta && !ultima) return null;
+  const faltaAutorizar = encadenar && !tieneNss && !tieneAviso;
+  const puede = tieneCurp && !abierta && !enCadena;
+  return (
+    <div className="mt-3 space-y-2 border-t border-line pt-3 text-xs">
+      <div className="font-bold">Semanas por servicio alterno (primero esto)</div>
+      <p className="text-muted">Jordan saca el reporte oficial de semanas sólo con la CURP, sin NSS. Sale en cerca de 4 de cada 10 casos y <b>sólo se cobra si lo entrega</b>.</p>
+      {abierta ? <FilaAbierta c={abierta} personaId={personaId} etiqueta="Alterno" /> : null}
+      {!abierta && ultima ? (
+        <div className={`rounded-lg p-2 ${ultima.estado === 'completada' ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>
+          Último alterno: <b>{ultima.estado === 'completada' ? 'reporte en Documentos' : ultima.estado}</b> · {fecha(ultima.completed_at ?? ultima.created_at)}{ultima.error ? ` · ${ultima.error} (sin cobro)` : ''}
+        </div>
+      ) : null}
+      {!tieneCurp ? <p className="text-amber-700">Jordan lo pide por CURP: captúrala en Identidad antes.</p> : null}
+      {!abierta && (confirmando ? (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-2">
+          <p className="text-amber-900">Se pide el reporte por <b>{mxn(costo)}</b>, que sólo se cobran si llega. ¿Confirmas?</p>
+          <label className="mt-2 flex items-start gap-2 text-amber-900"><input type="checkbox" className="mt-0.5" checked={encadenar} onChange={(e) => setEncadenar(e.target.checked)} /> <span>Si falla, mandar sola a ventanilla ({tieneNss ? mxn(costoVentanilla) : `${mxn(costoNss)} de buscar el NSS + ${mxn(costoVentanilla)}`}).</span></label>
+          {faltaAutorizar ? <label className="mt-2 flex items-start gap-2 text-amber-900"><input type="checkbox" className="mt-0.5" checked={autorizo} onChange={(e) => setAutorizo(e.target.checked)} /> <span>El titular autorizó que consultemos sus datos en el IMSS (no tiene el aviso aceptado en su cuenta).</span></label> : null}
+          <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo (opcional)" className="mt-2 w-full rounded-lg border border-line px-2 py-1.5" />
+          <div className="mt-2 flex gap-2">
+            <button disabled={pending || (faltaAutorizar && !autorizo)} className={btnDark} onClick={() => start(async () => {
+              const r = (await pedirAlterno(personaId, motivo, encadenar, autorizo)) as R;
+              setConfirmando(false);
+              setMsg(r.ok ? 'Pedida. Suele tardar menos de un minuto; esta pantalla se actualiza sola.' : r.error ?? 'error');
+            })}>{pending ? 'Pidiendo…' : 'Sí, pedir el reporte'}</button>
+            <button disabled={pending} className={btn} onClick={() => setConfirmando(false)}>Cancelar</button>
+          </div>
+        </div>
+      ) : (
+        <button disabled={!puede || pending} className={btnDark + ' w-full py-2'} title={!tieneCurp ? 'Falta la CURP' : enCadena ? 'Ya hay una ventanilla o búsqueda de NSS en curso' : ''} onClick={() => { setMsg(null); setConfirmando(true); }}>
+          Pedir semanas por servicio alterno · {mxn(costo)}
+        </button>
+      ))}
+      {msg && <p className="text-muted">{msg}</p>}
     </div>
   );
 }

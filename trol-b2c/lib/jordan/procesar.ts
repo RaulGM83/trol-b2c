@@ -10,12 +10,12 @@
 // ============================================================================
 import { createAdminClient } from '@/lib/supabase/admin';
 import { guardarPdfGenerado, notificarSisecPdf } from '@/lib/trol3/documentos';
-import { JordanError, MXN_POR_CREDITO, pdfActa, pdfNss, pdfVentanilla, pdfVigencia, verActa, verNss, verVentanilla, verVigencia, type TipoActa } from './client';
+import { CREDITOS_ALTERNO, JordanError, MXN_POR_CREDITO, pdfActa, pdfAlterno, pdfNss, pdfVentanilla, pdfVigencia, verActa, verAlterno, verNss, verVentanilla, verVigencia, type TipoActa } from './client';
 import { extraerNssDePdf, soloNss } from './nss-pdf';
-import { lanzarVentanilla, mensajeJordan } from './ventanilla';
+import { lanzarNssEncadenado, lanzarVentanilla, mensajeJordan } from './ventanilla';
 
 /** Tipos de consulta que cierra este módulo (y que reconcilia el cron). */
-export const TIPOS_JORDAN = ['imss_ventanilla', 'acta', 'vigencia_imss', 'nss_imss'] as const;
+export const TIPOS_JORDAN = ['imss_ventanilla', 'acta', 'vigencia_imss', 'nss_imss', 'imss_alterno'] as const;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Sincronizacion = { ok: boolean; estado: string; cambio: boolean; mensaje: string };
@@ -160,6 +160,57 @@ export async function sincronizarConsultaJordan(consultaId: string): Promise<Sin
       const motivo = v.error_message ?? v.error ?? `Jordan: ${v.estado}`;
       await cerrar('error', { jordan_id: id, error_code: v.error_code ?? null }, motivo, 0);
       return { ok: true, estado: 'error', cambio: true, mensaje: `${motivo} · sin cobro. Captura el NSS a mano para pedir la ventanilla.` };
+    }
+
+    if (c.tipo === 'imss_alterno') {
+      // 326 · Semanas Alterno: sólo CURP, se cobra sólo si entrega. Va antes de ventanilla: si falla, la cadena sigue sola.
+      const id = pin.jordan_id as string | undefined;
+      if (!id) {
+        if (Date.now() - new Date(c.created_at as string).getTime() > 15 * 60 * 1000) {
+          await cerrar('error', {}, 'La consulta alterna no llegó a enviarse a Jordan.', 0);
+          return { ok: true, estado: 'error', cambio: true, mensaje: 'No llegó a enviarse a Jordan; se cerró sin costo.' };
+        }
+        return { ok: false, estado: c.estado, cambio: false, mensaje: 'La consulta no tiene id de Jordan; no se llegó a enviar.' };
+      }
+      const a = await verAlterno(id);
+      if (a.status === 'processing') {
+        await anotar({ estado_jordan: a.status });
+        return { ok: true, estado: 'en_proceso', cambio: false, mensaje: 'Jordan sigue trabajando con el IMSS.' };
+      }
+      if (a.status === 'completed') {
+        const buf = await pdfAlterno(id);
+        const doc = await guardarPdfGenerado({ personaId: c.persona_id, tipo: 'constancia_semanas', buffer: buf, nombreArchivo: `${curp}_semanas_alterno_${fechaCdmx()}.pdf` });
+        await t3.from('documentos').update({ consulta_id: c.id }).eq('id', doc.documentoId);
+        await cerrar('completada', { jordan_id: id, semanas_cotizadas: a.semanas_cotizadas ?? null, creditos: CREDITOS_ALTERNO, documento_id: doc.documentoId }, null, CREDITOS_ALTERNO * MXN_POR_CREDITO);
+        // El reporte trae el detalle de movimientos: entra al mismo lector que la constancia de semanas.
+        const n = await notificarSisecPdf(c.persona_id, doc.documentoId, doc.path);
+        const sem = a.semanas_cotizadas != null ? ` (${a.semanas_cotizadas} semanas)` : '';
+        return { ok: true, estado: 'completada', cambio: true, mensaje: n.enviado ? `Reporte guardado${sem} y mandado a leer; el expediente se actualiza en unos minutos.` : `Reporte guardado${sem}; no se pudo mandar a leer (${n.motivo}).` };
+      }
+      // failed: sin cobro. Si se pidió, sigue a ventanilla (buscando antes el NSS si falta), salvo cuando ventanilla tampoco serviría.
+      const motivo = a.error ?? 'Jordan: failed';
+      let cadena = '';
+      const sinCaso = /no registrada|no tiene semanas|formato de curp/i.test(motivo);
+      if (pin.encadenar_ventanilla === true && !sinCaso) {
+        const { data: gano } = await t3.rpc('reclamar_cadena_ventanilla', { p_consulta: c.id });
+        if (gano) {
+          const { data: d } = await t3.from('v_mejor_dato').select('valor').eq('persona_id', c.persona_id).eq('campo', 'nss').maybeSingle();
+          const nss = String((d?.valor as unknown) ?? '').replace(/\D/g, '');
+          const miembroId = (c.solicitante_id as string | null) ?? null;
+          const motivoV = (pin.motivo_ventanilla as string) || 'ventanilla: el servicio alterno no pudo';
+          if (nss.length === 11) {
+            const r = await lanzarVentanilla({ personaId: c.persona_id, miembroId, curp, nss, motivo: motivoV });
+            await t3.rpc('anotar_consulta', { p_consulta: c.id, p_extra: r.ok ? { ventanilla_consulta_id: r.consulta_id } : { ventanilla_error: r.error } });
+            cadena = r.ok ? ` Sigue por ventanilla: Jordan estima ${r.eta_min} min hábiles.` : ` La ventanilla no salió: ${r.error}`;
+          } else {
+            const r = await lanzarNssEncadenado({ personaId: c.persona_id, miembroId, curp, motivo: motivoV });
+            await t3.rpc('anotar_consulta', { p_consulta: c.id, p_extra: r.ok ? { nss_consulta_id: r.consulta_id } : { ventanilla_error: r.error } });
+            cadena = r.ok ? ' Sigue la búsqueda de NSS y, al llegar, la ventanilla sale sola.' : ` No se pudo seguir a ventanilla: ${r.error}`;
+          }
+        }
+      }
+      await cerrar('error', { jordan_id: id }, motivo, 0);
+      return { ok: true, estado: 'error', cambio: true, mensaje: `${motivo} · sin cobro.${cadena}` };
     }
 
     return { ok: false, estado: c.estado, cambio: false, mensaje: `Tipo ${c.tipo} no es de Jordan.` };
